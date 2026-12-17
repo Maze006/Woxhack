@@ -29,6 +29,16 @@ function highlightIds(n: NavNode | null): string[] {
   return n.highlight ? [n.highlight] : [];
 }
 
+/** Elements of each glossary variable, in glossary order, so one variable keeps one colour. */
+function variableElements(tree: NavNode): string[][] {
+  const out: string[][] = [];
+  walk(tree, (n) => {
+    if (typeof n.meta?.variableKey === 'string') out.push(highlightIds(n));
+    return true;
+  });
+  return out;
+}
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function reducedMotion(): boolean {
@@ -85,6 +95,14 @@ export function EquationView({ tree, focusedId, onSelect }: ModuleViewProps) {
       first.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
     }
   }, [focusedId, tree, displays]);
+
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    variableElements(tree).forEach((ids, i) => {
+      for (const id of ids) root.querySelector(`[id="${id.replace(/"/g, '')}"]`)?.classList.add(`ss-var-${i % 6}`);
+    });
+  }, [tree, displays]);
 
   const onClick = (e: React.MouseEvent<HTMLDivElement>) => {
     for (let el = e.target as Element | null; el && el !== ref.current; el = el.parentElement) {

@@ -2,7 +2,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CoreServices } from '../services';
 import { useSettings, type Settings } from '../settings';
-import { pickVoice } from '../speech';
+import { pickVoice, wantsLocalVoice } from '../speech';
 import '../core.css';
 
 export interface SettingsPanelProps {
@@ -36,7 +36,7 @@ export function SettingsPanel({ open, onClose, services }: SettingsPanelProps) {
 
   const set = (patch: Partial<Settings>) => services.settings.set(patch);
   const f = (name: string) => `${id}-${name}`;
-  const auto = pickVoice(voices, '');
+  const auto = pickVoice(voices, '', wantsLocalVoice(s));
   const english = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
   const others = voices.filter((v) => !v.lang.toLowerCase().startsWith('en'));
 
@@ -73,9 +73,9 @@ export function SettingsPanel({ open, onClose, services }: SettingsPanelProps) {
               checked={s.outputMode === 'screenreader'}
               onChange={() => set({ outputMode: 'screenreader' })}
             />
-            <label htmlFor={f('mode-sr')}>My screen reader (NVDA, JAWS, Narrator)</label>
+            <label htmlFor={f('mode-sr')}>No voice, or my own screen reader (NVDA, JAWS, Narrator)</label>
           </div>
-          <p className="ss-hint">Choose "My screen reader" if one is running, so two voices don't talk at once.</p>
+          <p className="ss-hint">Choose this if a screen reader is running, so two voices don't talk at once.</p>
         </fieldset>
 
         <fieldset>

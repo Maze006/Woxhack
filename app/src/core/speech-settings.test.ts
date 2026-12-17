@@ -49,6 +49,8 @@ describe('speech helpers', () => {
     const voices = [v('Hindi', 'hi-IN'), v('Microsoft David', 'en-US'), v('Microsoft Aria Online (Natural)', 'en-US', { localService: false })];
     expect(pickVoice(voices, '')?.name).toBe('Microsoft Aria Online (Natural)');
     expect(pickVoice(voices, 'Hindi')?.name).toBe('Hindi');
+    expect(pickVoice(voices, '', true)?.name).toBe('Microsoft David');
+    expect(pickVoice(voices, 'Hindi', true)?.name).toBe('Hindi');
     expect(pickVoice([], '')).toBeNull();
   });
 });

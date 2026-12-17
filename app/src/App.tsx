@@ -2,10 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApplyAppearance } from './core/appearance';
 import { HelpDialog } from './core/components/HelpDialog';
 import { SettingsPanel } from './core/components/SettingsPanel';
+import { StartPage } from './core/components/StartPage';
 import { ParseError, type ModuleId, type ModuleInput, type StemModule } from './core/module';
 import type { NavNode } from './core/navnode';
 import { Explorer } from './core/navigator/Explorer';
+import { StepExplorer } from './core/navigator/StepExplorer';
 import type { CoreServices } from './core/services';
+import { useSettings } from './core/settings';
 import { detectModule, getModule, modules } from './modules/registry';
 import type { AppContext } from './core/module';
 import type { NavController } from './core/navigator/controller';
@@ -26,6 +29,15 @@ interface Loaded {
 
 export default function App({ services }: { services: CoreServices }) {
   useApplyAppearance(services);
+  const settings = useSettings(services.settings);
+  /** Saved settings arrive asynchronously; wait, so the start page never flashes by. */
+  const [ready, setReady] = useState(false);
+  /** The user asked to pick again. */
+  const [choosing, setChoosing] = useState(false);
+  const [inputOpen, setInputOpen] = useState(true);
+  const inputRef = useRef<HTMLDivElement>(null);
+  /** Set when the next render should move focus to the "open" panel's heading. */
+  const focusInput = useRef(false);
   const [loaded, setLoaded] = useState<Loaded>({ tree: welcomeTree, warnings: [], key: 0 });
   const [autoFocus, setAutoFocus] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -56,6 +68,7 @@ export default function App({ services }: { services: CoreServices }) {
         loadCounter.current += 1;
         setLoaded({ tree: result.tree, module: mod, warnings: result.warnings, input, key: loadCounter.current });
         setAutoFocus(!opts.quiet);
+        if (!opts.quiet) setInputOpen(false);
         if (!opts.quiet) services.earcons.play('success');
       } catch (e) {
         const msg =
@@ -72,6 +85,16 @@ export default function App({ services }: { services: CoreServices }) {
     },
     [services],
   );
+
+  useEffect(() => {
+    void services.settings.whenReady().then(() => setReady(true));
+  }, [services]);
+
+  useEffect(() => {
+    if (!focusInput.current) return;
+    focusInput.current = false;
+    inputRef.current?.querySelector('h2')?.focus();
+  });
 
   // Re-read equations when the maths reading style changes (subscribe to the settings store).
   const loadedRef = useRef(loaded);
@@ -97,14 +120,14 @@ export default function App({ services }: { services: CoreServices }) {
       if (e.key === 'Enter' && e.ctrlKey && t?.tagName === 'TEXTAREA') {
         e.preventDefault();
         (t.closest('form') as HTMLFormElement | null)?.requestSubmit();
-      } else if (e.key === '?' && !typing && !t?.closest('[role="tree"]')) {
+      } else if (e.key === '?' && !typing && services.settings.get().profile === 'listen' && !t?.closest('[role="tree"]')) {
         e.preventDefault();
         setHelpOpen(true);
       }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, []);
+  }, [services]);
 
   // Voice commands act on whatever the explorer is showing.
   const explorerRef = useRef<{ ctx: AppContext; controller: NavController } | null>(null);
@@ -127,19 +150,48 @@ export default function App({ services }: { services: CoreServices }) {
     explorerRef.current = { ctx, controller };
   }, []);
 
+  const simple = settings.profile === 'reading' || settings.profile === 'steps';
+  const starting = choosing || settings.profile === null;
+
+  const chosen = () => {
+    const s = services.settings.get();
+    const open = loadedRef.current.module !== undefined;
+    setChoosing(false);
+    setAutoFocus(open);
+    focusInput.current = !open;
+    services.speech.speak(open ? 'Saved.' : s.profile === 'listen' ? 'Saved. Now open something. There are examples to try.' : 'Saved. Now pick something to open.');
+  };
+
+  if (!ready) return null;
+
   const treeLabel = loaded.module ? `${loaded.module.name} explorer` : 'Getting started tour';
 
   return (
     <>
-      <a className="skip-link" href="#explore">
-        Skip to explorer
-      </a>
+      {!starting && (
+        <a className="skip-link" href="#explore">
+          Skip to explorer
+        </a>
+      )}
       <header className="app-header">
         <h1>
           STEMSense <span className="tagline">explore STEM by ear</span>
         </h1>
         <div className="header-actions">
-          {voice.supported && (
+          {!starting && (
+            <button
+              type="button"
+              className="ss-button secondary"
+              onClick={() => {
+                services.stopAll();
+                if (voice.listening) voice.toggle();
+                setChoosing(true);
+              }}
+            >
+              Change mode
+            </button>
+          )}
+          {!starting && !simple && voice.supported && (
             <button
               type="button"
               className={`ss-button secondary${voice.listening ? ' is-listening' : ''}`}
@@ -153,51 +205,94 @@ export default function App({ services }: { services: CoreServices }) {
           <button type="button" className="ss-button secondary" onClick={() => setSettingsOpen(true)}>
             Settings
           </button>
-          <button type="button" className="ss-button secondary" onClick={() => setHelpOpen(true)} aria-keyshortcuts="?">
-            Keyboard help
-          </button>
+          {!starting && !simple && (
+            <button type="button" className="ss-button secondary" onClick={() => setHelpOpen(true)} aria-keyshortcuts="?">
+              Keyboard help
+            </button>
+          )}
         </div>
       </header>
       <main className="app-main">
-        <InputPanel
-          modules={modules}
-          busy={busy}
-          onExplore={(input, kind) => void explore(input, kind)}
-          onStatus={(message, kind) => {
-            // Spoken through the speech engine (voice or live region), so the boxes below are
-            // deliberately not live regions: that would announce everything twice.
-            if (kind === 'error') {
-              setInfo(null);
-              setError(message);
-              services.earcons.play('error');
-            } else {
-              setError(null);
-              setInfo(message);
-            }
-            services.speech.speak(message);
-          }}
-        />
-        {error && <div className="app-error">{error}</div>}
-        {info && <div className="app-info">{info}</div>}
-        <section id="explore" ref={sectionRef} className="explore-section" aria-labelledby="explore-h" tabIndex={-1}>
-          <h2 id="explore-h">{loaded.module ? `Exploring: ${loaded.tree.label}` : 'Getting started'}</h2>
-          <p className="ss-hint">
-            Move into the tree below with Tab, then use the arrow keys. Press ? for all keys.
-          </p>
-          <Explorer
-            key={loaded.key}
-            tree={loaded.tree}
-            module={loaded.module}
-            services={services}
-            label={treeLabel}
-            autoFocus={autoFocus}
-            warnings={loaded.warnings}
-            onHelp={() => setHelpOpen(true)}
-            onToggleVoice={voice.toggle}
-            onContext={onContext}
+        {starting && <StartPage services={services} onDone={chosen} autoFocus={choosing} />}
+        {/* Kept mounted while hidden, so pasted work is still there when it opens again. */}
+        <div ref={inputRef} hidden={starting || !inputOpen}>
+          <InputPanel
+            simple={simple}
+            modules={modules}
+            busy={busy}
+            onExplore={(input, kind) => void explore(input, kind)}
+            onStatus={(message, kind) => {
+              // Spoken through the speech engine (voice or live region), so the boxes below are
+              // deliberately not live regions: that would announce everything twice.
+              if (kind === 'error') {
+                setInfo(null);
+                setError(message);
+                services.earcons.play('error');
+              } else {
+                setError(null);
+                setInfo(message);
+              }
+              services.speech.speak(message);
+            }}
           />
-          {loaded.module && <ExportBar tree={loaded.tree} services={services} />}
-        </section>
+        </div>
+        {!starting && !inputOpen && (
+          <div>
+            <button
+              type="button"
+              className="ss-button secondary"
+              onClick={() => {
+                services.stopAll();
+                focusInput.current = true;
+                setInputOpen(true);
+              }}
+            >
+              Open something else
+            </button>
+          </div>
+        )}
+        {/* Not a live region: the same words are spoken, or announced, by the speech engine. */}
+        {!starting && !simple && voice.listening && (
+          <div className="voice-bar">
+            <strong>Listening.</strong> {voice.heard ? <>I heard: “{voice.heard}”</> : 'Say: next, previous, go inside, back, repeat, summary or stop.'}
+          </div>
+        )}
+        {!starting && !simple && voice.problem && (
+          <div className="app-error">
+            {voice.problem}{' '}
+            <button type="button" className="ss-button secondary" onClick={voice.dismiss}>
+              Close
+            </button>
+          </div>
+        )}
+        {!starting && error && <div className="app-error">{error}</div>}
+        {!starting && info && <div className="app-info">{info}</div>}
+        {!starting && simple && loaded.module && (
+          <section id="explore" className="explore-section" aria-label={loaded.tree.label} tabIndex={-1}>
+            <StepExplorer key={loaded.key} tree={loaded.tree} module={loaded.module} services={services} autoFocus={autoFocus} warnings={loaded.warnings} />
+          </section>
+        )}
+        {!starting && !simple && (
+          <section id="explore" ref={sectionRef} className="explore-section" aria-labelledby="explore-h" tabIndex={-1}>
+            <h2 id="explore-h">{loaded.module ? `Exploring: ${loaded.tree.label}` : 'Getting started'}</h2>
+            <p className="ss-hint">
+              Move into the tree below with Tab, then use the arrow keys. Press ? for all keys.
+            </p>
+            <Explorer
+              key={loaded.key}
+              tree={loaded.tree}
+              module={loaded.module}
+              services={services}
+              label={treeLabel}
+              autoFocus={autoFocus}
+              warnings={loaded.warnings}
+              onHelp={() => setHelpOpen(true)}
+              onToggleVoice={voice.toggle}
+              onContext={onContext}
+            />
+            {loaded.module && <ExportBar tree={loaded.tree} services={services} />}
+          </section>
+        )}
       </main>
       <HelpDialog
         open={helpOpen}

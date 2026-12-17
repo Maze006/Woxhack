@@ -439,7 +439,8 @@ export function Explorer(props: ExplorerProps) {
 }
 
 function DetailPanel({ node: n, nd, prefix }: { node: NavNode; nd: boolean; prefix: string }) {
-  const summary = n.summary ? <p className="detail-summary">{n.summary}</p> : null;
+  // The full reading often ends with the summary; don't show the same words twice.
+  const summary = n.summary && (nd || !n.speech.verbose.includes(n.summary)) ? <p className="detail-summary">{n.summary}</p> : null;
   return (
     <section className="explorer-detail" aria-labelledby={`${prefix}-detail`}>
       <h3 id={`${prefix}-detail`}>
@@ -448,12 +449,6 @@ function DetailPanel({ node: n, nd, prefix }: { node: NavNode; nd: boolean; pref
       {nd && summary}
       <p className="detail-speech">{n.speech.verbose}</p>
       {!nd && summary}
-      {n.braille && (
-        <p className="detail-braille">
-          <span className="detail-key">Braille (Nemeth): </span>
-          <span lang="und-Brai">{n.braille}</span>
-        </p>
-      )}
     </section>
   );
 }

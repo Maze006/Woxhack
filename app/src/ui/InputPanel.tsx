@@ -1,6 +1,6 @@
 /** Where content comes in: paste box, file picker, equation images, type choice and samples. */
 import { useId, useRef, useState } from 'react';
-import type { ModuleId, ModuleInput, StemModule } from '../core/module';
+import type { ModuleId, ModuleInput, Sample, StemModule } from '../core/module';
 import { OcrError, recogniseEquation } from '../ingest/ocr-client';
 import { PdfImport } from './PdfImport';
 
@@ -10,11 +10,13 @@ export interface InputPanelProps {
   onExplore(input: ModuleInput, moduleId: ModuleId | 'auto'): void;
   /** Show and speak a status message (error = assertive styling). */
   onStatus(message: string, kind: 'info' | 'error'): void;
+  /** Big example cards first, with everything technical folded away. */
+  simple?: boolean;
 }
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp'];
 
-export function InputPanel({ modules, busy, onExplore, onStatus }: InputPanelProps) {
+export function InputPanel({ modules, busy, onExplore, onStatus, simple = false }: InputPanelProps) {
   const id = useId();
   const [text, setText] = useState('');
   const [kind, setKind] = useState<ModuleId | 'auto'>('auto');
@@ -79,9 +81,14 @@ export function InputPanel({ modules, busy, onExplore, onStatus }: InputPanelPro
 
   const disabled = busy || reading;
 
-  return (
-    <section className="input-panel" aria-labelledby={`${id}-h`}>
-      <h2 id={`${id}-h`}>Open content</h2>
+  const openSample = (m: StemModule, s: Sample) => {
+    setText(s.input.text);
+    setKind(m.id);
+    onExplore(s.input, m.id);
+  };
+
+  const ownWork = (
+    <>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -156,7 +163,10 @@ export function InputPanel({ modules, busy, onExplore, onStatus }: InputPanelPro
           onClose={() => setPdfOpen(false)}
         />
       )}
-      {modules.some((m) => m.samples.length > 0) && (
+    </>
+  );
+
+  const samples = modules.some((m) => m.samples.length > 0) && (
         <div className="samples">
           <h3>Samples</h3>
           {modules
@@ -174,11 +184,7 @@ export function InputPanel({ modules, busy, onExplore, onStatus }: InputPanelPro
                     title={s.description}
                     aria-description={s.description}
                     disabled={disabled}
-                    onClick={() => {
-                      setText(s.input.text);
-                      setKind(m.id);
-                      onExplore(s.input, m.id);
-                    }}
+                    onClick={() => openSample(m, s)}
                   >
                     {s.title}
                   </button>
@@ -186,7 +192,43 @@ export function InputPanel({ modules, busy, onExplore, onStatus }: InputPanelPro
               </div>
             ))}
         </div>
-      )}
+      );
+
+  if (simple) {
+    return (
+      <section className="input-panel is-simple" aria-labelledby={`${id}-h`}>
+        <h2 id={`${id}-h`} tabIndex={-1}>
+          What do you want to open?
+        </h2>
+        <p>Pick an example, or use your own work.</p>
+        <div className="pick-cards">
+          {modules
+            .filter((m) => m.samples.length > 0)
+            .map((m) => (
+              <button key={m.id} type="button" className="pick-card" disabled={disabled} onClick={() => openSample(m, m.samples[0])}>
+                <strong>{m.name}</strong> {m.samples[0].title}
+              </button>
+            ))}
+        </div>
+        <details>
+          <summary>More examples</summary>
+          {samples}
+        </details>
+        <details>
+          <summary>Use my own work</summary>
+          {ownWork}
+        </details>
+      </section>
+    );
+  }
+
+  return (
+    <section className="input-panel" aria-labelledby={`${id}-h`}>
+      <h2 id={`${id}-h`} tabIndex={-1}>
+        Open content
+      </h2>
+      {ownWork}
+      {samples}
     </section>
   );
 }

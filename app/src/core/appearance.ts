@@ -14,9 +14,10 @@ export function useApplyAppearance(services: CoreServices, root: HTMLElement = d
   useEffect(() => {
     root.setAttribute('data-theme', s.theme);
     root.setAttribute('data-nd', String(s.ndMode));
+    root.setAttribute('data-profile', s.profile ?? 'none');
     root.setAttribute('data-cream', String(s.ndCream));
     root.setAttribute('data-font', s.ndFont);
     if (s.ndMode) root.style.setProperty('--ss-font', FONTS[s.ndFont] ?? FONTS.system);
     else root.style.removeProperty('--ss-font');
-  }, [root, s.theme, s.ndMode, s.ndCream, s.ndFont]);
+  }, [root, s.theme, s.profile, s.ndMode, s.ndCream, s.ndFont]);
 }

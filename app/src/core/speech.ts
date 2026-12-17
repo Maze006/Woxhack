@@ -52,8 +52,16 @@ export function chunkText(text: string, max = 180): string[] {
   return out;
 }
 
-/** Rank voices: a natural/online English voice beats a robotic local one. */
-export function pickVoice(voices: SpeechSynthesisVoice[], preferredURI: string): SpeechSynthesisVoice | null {
+/**
+ * The visual profiles highlight each word as it is said. Online voices don't report words, so an
+ * installed voice is chosen there unless the user picked one.
+ */
+export function wantsLocalVoice(s: Settings): boolean {
+  return s.profile === 'reading' || s.profile === 'steps';
+}
+
+/** Rank voices: a natural/online English voice beats a robotic local one, unless `local` is set. */
+export function pickVoice(voices: SpeechSynthesisVoice[], preferredURI: string, local = false): SpeechSynthesisVoice | null {
   if (voices.length === 0) return null;
   if (preferredURI) {
     const v = voices.find((x) => x.voiceURI === preferredURI);
@@ -67,7 +75,7 @@ export function pickVoice(voices: SpeechSynthesisVoice[], preferredURI: string):
     if (vl === lang) s += 3;
     if (/natural/i.test(v.name)) s += 8;
     if (/online|neural|google/i.test(v.name)) s += 4;
-    if (v.localService) s += 1; // works offline
+    if (v.localService) s += local && vl.startsWith('en') ? 50 : 1; // works offline
     if (v.default) s += 1;
     return s;
   };
@@ -85,6 +93,9 @@ export class SpeechEngine {
   /** Keep references so Chrome doesn't garbage-collect utterances mid-speech (drops onend). */
   private live = new Set<SpeechSynthesisUtterance>();
   private listeners = new Set<SpeechListener>();
+  /** What we said last and when it ended, so voice commands can tell our voice from the user's. */
+  private said = '';
+  private endedAt = 0;
   private voicesListeners = new Set<() => void>();
 
   constructor(announcer: Announcer, getSettings: () => Settings) {
@@ -114,6 +125,15 @@ export class SpeechEngine {
     return () => this.listeners.delete(l);
   }
 
+  get speaking(): boolean {
+    return this.live.size > 0 && speechSupported() && globalThis.speechSynthesis.speaking;
+  }
+
+  /** The text being spoken, or just spoken: recognisers report what they heard a moment late. */
+  recentlySaid(withinMs = 2500): string {
+    return this.speaking || Date.now() - this.endedAt < withinMs ? this.said : '';
+  }
+
   /** Speak now, interrupting anything already being said. */
   speak(text: string): void {
     this.say(text, true);
@@ -124,38 +144,68 @@ export class SpeechEngine {
     this.say(text, false);
   }
 
+  /**
+   * Speak now and report which characters of `text` are being said, so they can be highlighted.
+   * Voices that do not report words still give one range per spoken chunk. `null` means finished.
+   */
+  speakTracked(text: string, onRange: (range: [number, number] | null) => void): void {
+    this.say(text, true, onRange);
+  }
+
+  /** Speak with our voice even when output is silent: for a button that says it will. */
+  speakAloud(text: string): void {
+    this.say(text, true, undefined, true);
+  }
+
   stop(): void {
     if (speechSupported()) globalThis.speechSynthesis.cancel();
     this.live.clear();
     this.emit(false);
   }
 
-  private say(text: string, interrupt: boolean): void {
+  private say(text: string, interrupt: boolean, onRange?: (range: [number, number] | null) => void, force = false): void {
     const t = text.trim();
     if (!t) return;
     const s = this.getSettings();
-    if (s.outputMode === 'screenreader' || !speechSupported()) {
+    if ((s.outputMode === 'screenreader' && !force) || !speechSupported()) {
       this.announcer.announce(t, 'polite');
       return;
     }
     const synth = globalThis.speechSynthesis;
+    this.said = interrupt || this.live.size === 0 ? t : `${this.said} ${t}`;
     if (interrupt) {
       synth.cancel();
       this.live.clear();
     }
-    const voice = pickVoice(this.voices, s.voiceURI);
+    const voice = pickVoice(this.voices, s.voiceURI, wantsLocalVoice(s));
+    let from = 0;
     for (const chunk of chunkText(t)) {
       const u = new SpeechSynthesisUtterance(chunk);
+      const start = onRange ? Math.max(from, text.indexOf(chunk, from)) : 0;
+      from = start + chunk.length;
+      if (onRange) {
+        u.onboundary = (e) => {
+          if (e.name !== 'word' || !this.live.has(u)) return;
+          const word = /^\S+/.exec(chunk.slice(e.charIndex))?.[0] ?? '';
+          if (word) onRange([start + e.charIndex, start + e.charIndex + word.length]);
+        };
+      }
       if (voice) {
         u.voice = voice;
         u.lang = voice.lang;
       }
       u.rate = s.rate;
       u.pitch = s.pitch;
-      u.onstart = () => this.emit(true);
+      u.onstart = () => {
+        this.emit(true);
+        if (this.live.has(u)) onRange?.([start, start + chunk.length]);
+      };
       const done = () => {
-        this.live.delete(u);
-        if (this.live.size === 0) this.emit(false);
+        // Utterances dropped by a newer speak() or stop() must not clear the newer one's state.
+        const wasLive = this.live.delete(u);
+        if (this.live.size > 0) return;
+        this.emit(false);
+        if (wasLive) onRange?.(null);
       };
       u.onend = done;
       u.onerror = done;
@@ -167,6 +217,7 @@ export class SpeechEngine {
   }
 
   private emit(speaking: boolean) {
+    if (!speaking) this.endedAt = Date.now();
     for (const l of this.listeners) l(speaking);
   }
 }

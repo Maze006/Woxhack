@@ -12,16 +12,20 @@ import '../ui/app.css';
 import { useApplyAppearance } from '../core/appearance';
 import { HelpDialog } from '../core/components/HelpDialog';
 import { SettingsPanel } from '../core/components/SettingsPanel';
+import { StartPage } from '../core/components/StartPage';
 import { ParseError } from '../core/module';
 import type { NavNode } from '../core/navnode';
 import { Explorer } from '../core/navigator/Explorer';
+import { StepExplorer } from '../core/navigator/StepExplorer';
 import { createCoreServices, type CoreServices } from '../core/services';
-import { localStorageBackend } from '../core/settings';
+import { useSettings } from '../core/settings';
 import equationModule, { setSreBasePath } from '../modules/equation';
 import { STATE_KEY, type EquationReply, type EquationRequest, type PanelState } from './messages';
+import { chromeBackend, onStoredSettingsChange } from './settings-sync';
 
 setSreBasePath(chrome.runtime.getURL('sre/mathmaps'));
-const services = createCoreServices(localStorageBackend);
+const services = createCoreServices(chromeBackend);
+onStoredSettingsChange(() => void services.settings.reload());
 
 interface Loaded {
   tree: NavNode;
@@ -36,6 +40,13 @@ async function activeTabId(): Promise<number | undefined> {
 
 function Panel({ services }: { services: CoreServices }) {
   useApplyAppearance(services);
+  const { profile } = useSettings(services.settings);
+  const simple = profile === 'reading' || profile === 'steps';
+  const [ready, setReady] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  useEffect(() => {
+    void services.settings.whenReady().then(() => setReady(true));
+  }, [services]);
   const [state, setState] = useState<PanelState | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -96,7 +107,10 @@ function Panel({ services }: { services: CoreServices }) {
     };
   }, [state, services]);
 
+  const starting = choosing || profile === null;
   const where = state && state.count > 0 ? `Equation ${state.index + 1} of ${state.count}${state.pageTitle ? ` on ${state.pageTitle}` : ''}` : '';
+
+  if (!ready) return null;
 
   return (
     <>
@@ -105,15 +119,23 @@ function Panel({ services }: { services: CoreServices }) {
           STEMSense <span className="tagline">equations on this page</span>
         </h1>
         <div className="header-actions">
+          {!starting && (
+            <button type="button" className="ss-button secondary" onClick={() => setChoosing(true)}>
+              Change mode
+            </button>
+          )}
           <button type="button" className="ss-button secondary" onClick={() => setSettingsOpen(true)}>
             Settings
           </button>
-          <button type="button" className="ss-button secondary" onClick={() => setHelpOpen(true)}>
-            Keyboard help
-          </button>
+          {!starting && !simple && (
+            <button type="button" className="ss-button secondary" onClick={() => setHelpOpen(true)}>
+              Keyboard help
+            </button>
+          )}
         </div>
       </header>
       <main className="app-main">
+        {starting && <StartPage services={services} onDone={() => setChoosing(false)} autoFocus={choosing} />}
         {state && state.count === 0 && (
           <div className="app-info">
             I found no equations on this page. STEMSense reads MathML and the LaTeX kept by MathJax, KaTeX and Wikipedia.
@@ -143,20 +165,24 @@ function Panel({ services }: { services: CoreServices }) {
         )}
         {error && <div className="app-error">{error}</div>}
         {!state && <p className="ss-hint">Looking for equations on this page…</p>}
-        {loaded && (
+        {loaded && !starting && (
           <section className="explore-section" aria-labelledby="explore-h">
             <h2 id="explore-h">{where || loaded.tree.label}</h2>
             <p className="ss-hint">Alt+Shift+M explores the equation at the cursor; Alt+Shift+period and comma move to the next and previous one.</p>
-            <Explorer
-              key={loaded.key}
-              tree={loaded.tree}
-              module={equationModule}
-              services={services}
-              label={`Equation explorer: ${loaded.tree.label}`}
-              autoFocus
-              warnings={loaded.warnings}
-              onHelp={() => setHelpOpen(true)}
-            />
+            {simple ? (
+              <StepExplorer key={loaded.key} tree={loaded.tree} module={equationModule} services={services} autoFocus warnings={loaded.warnings} />
+            ) : (
+              <Explorer
+                key={loaded.key}
+                tree={loaded.tree}
+                module={equationModule}
+                services={services}
+                label={`Equation explorer: ${loaded.tree.label}`}
+                autoFocus
+                warnings={loaded.warnings}
+                onHelp={() => setHelpOpen(true)}
+              />
+            )}
           </section>
         )}
       </main>

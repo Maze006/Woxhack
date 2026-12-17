@@ -5,6 +5,9 @@
  */
 import { equationContaining, findEquations, type PageEquation } from './find-math';
 import type { EquationReply, EquationRequest } from './messages';
+import { startSiteSync } from './settings-sync';
+
+startSiteSync();
 
 let lastContext: Node | null = null;
 let current = -1;

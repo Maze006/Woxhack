@@ -73,6 +73,33 @@ export function parseCommand(transcript: string): VoiceCommand {
   return { type: 'unknown', heard: transcript };
 }
 
+/** True when the whole transcript is a command, not a sentence that happens to contain one. */
+function isWholeCommand(t: string): boolean {
+  const cmd = parseCommand(t);
+  if (cmd.type === 'unknown') return false;
+  if (cmd.type !== 'key' && cmd.type !== 'stop') return true;
+  return STOP_WORDS.includes(t) || PHRASES.some(([phrases]) => phrases.includes(t));
+}
+
+/**
+ * Whether a transcript is our own voice coming back through the microphone. The user may talk
+ * over us, so anything said is only dropped when it matches what we are saying, or when we are
+ * speaking and it is not a clear command.
+ */
+export function isOwnVoice(transcript: string, said: string, speaking: boolean): boolean {
+  const t = normalise(transcript);
+  const ours = normalise(said);
+  if (!t) return true;
+  if (STOP_WORDS.includes(t)) return false;
+  const words = t.split(' ');
+  if (words.length >= 3 && hasPhrase(ours, t)) return true;
+  if (words.length >= 5) {
+    const set = new Set(ours.split(' '));
+    if (words.filter((w) => set.has(w)).length / words.length >= 0.6) return true;
+  }
+  return speaking && (hasPhrase(ours, t) || !isWholeCommand(t));
+}
+
 /** Levenshtein distance (small strings only). */
 export function editDistance(a: string, b: string): number {
   const dp = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -142,11 +169,22 @@ export function voiceSupported(): boolean {
   return getCtor() !== null;
 }
 
+/** Errors that end listening. 'no-speech' and 'aborted' are normal and not listed. */
+const ERRORS: Record<string, string> = {
+  'not-allowed':
+    'The microphone is blocked. Allow it for this page from the icon beside the address bar. If there is no such icon, open this page in Chrome or Edge.',
+  'service-not-allowed': 'This browser does not allow voice commands. Open this page in Chrome or Edge.',
+  'audio-capture': 'I cannot find a microphone. Check that one is connected and chosen in Windows sound settings.',
+  network: 'Voice commands need an internet connection in this browser.',
+};
+
 export interface VoiceListenerOptions {
   onCommand(cmd: VoiceCommand, transcript: string): void;
   onState(listening: boolean, error?: string): void;
-  /** While true, results are ignored (our own voice is talking: avoid hearing ourselves). */
-  isSpeaking(): boolean;
+  /** Return true to drop a result, because it is our own voice. */
+  ignore(transcript: string): boolean;
+  /** Words as they are being recognised, to show on screen. */
+  onHearing?(text: string): void;
   lang?: string;
 }
 
@@ -154,6 +192,8 @@ export class VoiceListener {
   private rec: RecognitionLike | null = null;
   private wanted = false;
   private opts: VoiceListenerOptions;
+  private startedAt = 0;
+  private quickEnds = 0;
 
   constructor(opts: VoiceListenerOptions) {
     this.opts = opts;
@@ -169,41 +209,40 @@ export class VoiceListener {
     this.wanted = true;
     const rec = new Ctor();
     rec.continuous = true;
-    rec.interimResults = false;
+    rec.interimResults = true;
     rec.maxAlternatives = 1;
     rec.lang = this.opts.lang ?? 'en-US';
     rec.onresult = (e) => {
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i];
-        if (!r.isFinal) continue;
         const transcript = r[0]?.transcript ?? '';
-        if (this.opts.isSpeaking()) continue;
+        if (this.opts.ignore(transcript)) continue;
+        this.opts.onHearing?.(transcript.trim());
+        if (!r.isFinal) continue;
         this.opts.onCommand(parseCommand(transcript), transcript);
       }
     };
     rec.onerror = (e) => {
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-        this.wanted = false;
-        this.opts.onState(false, 'Microphone permission was refused.');
-      } else if (e.error === 'network') {
-        this.wanted = false;
-        this.opts.onState(false, 'Voice commands need an internet connection in this browser.');
-      }
+      const message = ERRORS[e.error];
+      if (message) this.fail(message);
       // 'no-speech' and 'aborted' are normal; onend restarts if still wanted.
     };
     rec.onend = () => {
       // Chrome ends continuous recognition after silence; restart while the user wants it on.
-      if (this.wanted) {
-        try {
-          rec.start();
-        } catch {
-          this.wanted = false;
-          this.opts.onState(false);
-        }
-      } else this.opts.onState(false);
+      if (!this.wanted) return;
+      // Ending at once, again and again, means something else is wrong: don't spin silently.
+      this.quickEnds = Date.now() - this.startedAt < 500 ? this.quickEnds + 1 : 0;
+      if (this.quickEnds >= 5) return this.fail('Voice commands keep stopping. Close other tabs or apps that use the microphone, then try again.');
+      try {
+        this.startedAt = Date.now();
+        rec.start();
+      } catch {
+        this.fail('Voice commands stopped. Turn them on again.');
+      }
     };
     this.rec = rec;
     try {
+      this.startedAt = Date.now();
       rec.start();
     } catch {
       this.wanted = false;
@@ -211,6 +250,12 @@ export class VoiceListener {
     }
     this.opts.onState(true);
     return true;
+  }
+
+  private fail(message: string): void {
+    if (!this.wanted) return;
+    this.wanted = false;
+    this.opts.onState(false, message);
   }
 
   stop(): void {

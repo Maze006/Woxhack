@@ -7,7 +7,7 @@ import type { AppContext, StemModule } from '../core/module';
 import { walk, type NavNode } from '../core/navnode';
 import type { NavController } from '../core/navigator/controller';
 import type { CoreServices } from '../core/services';
-import { matchLabel, voiceSupported, VoiceListener, type VoiceCommand } from '../core/voice-commands';
+import { isOwnVoice, matchLabel, voiceSupported, VoiceListener, type VoiceCommand } from '../core/voice-commands';
 
 export interface VoiceTarget {
   ctx: AppContext;
@@ -21,10 +21,10 @@ export interface VoiceTarget {
 
 export function useVoice(services: CoreServices, getTarget: () => VoiceTarget | null) {
   const [listening, setListening] = useState(false);
-  const speaking = useRef(false);
+  /** Words heard last, and why listening stopped: shown on screen, as sound alone is easy to miss. */
+  const [heard, setHeard] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
   const listener = useRef<VoiceListener | null>(null);
-
-  useEffect(() => services.speech.onSpeakingChange((s) => (speaking.current = s)), [services]);
 
   const run = useCallback(
     (cmd: VoiceCommand) => {
@@ -101,21 +101,33 @@ export function useVoice(services: CoreServices, getTarget: () => VoiceTarget | 
       services.speech.speak('Voice commands off.');
       return;
     }
+    setHeard('');
+    setProblem(null);
+    // Say nothing long here: the user is about to talk. What to say is shown on screen.
+    services.speech.stop();
     const l = new VoiceListener({
       onCommand: (cmd) => run(cmd),
       onState: (on, error) => {
         setListening(on);
-        if (error) services.speech.speak(error);
+        if (error) {
+          setProblem(error);
+          services.speech.speak(error);
+        }
       },
-      isSpeaking: () => speaking.current,
+      ignore: (text) => isOwnVoice(text, services.speech.recentlySaid(), services.speech.speaking),
+      onHearing: setHeard,
     });
     if (l.start()) {
       listener.current = l;
-      services.speech.speak('Voice commands on. Say next, back, go inside, summary, or help.');
-    } else services.speech.speak('Voice commands could not start.');
+      services.earcons.play('success');
+      services.speech.speak('Listening.');
+    } else {
+      setProblem('Voice commands could not start. Try again, or open this page in Chrome or Edge.');
+      services.speech.speak('Voice commands could not start.');
+    }
   }, [run, services]);
 
   useEffect(() => () => listener.current?.stop(), []);
 
-  return { listening, toggle, supported: voiceSupported() };
+  return { listening, heard, problem, dismiss: () => setProblem(null), toggle, supported: voiceSupported() };
 }

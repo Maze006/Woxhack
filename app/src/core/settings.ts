@@ -4,11 +4,14 @@
  */
 import { useSyncExternalStore } from 'react';
 import type { Verbosity } from './navnode';
+import type { Profile } from './profile';
 
 export type OutputMode = 'voice' | 'screenreader';
 export type Theme = 'auto' | 'light' | 'dark';
 
 export interface Settings {
+  /** What the user picked on the start page; null until they have chosen. */
+  profile: Profile | null;
   /** 'voice' = our TTS speaks; 'screenreader' = silent, text goes to aria-label + live region. */
   outputMode: OutputMode;
   /** Speech rate, 0.5–2.5. */
@@ -32,6 +35,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  profile: null,
   outputMode: 'voice',
   rate: 1,
   pitch: 1,
@@ -52,12 +56,14 @@ export interface SettingsStorage {
   save(settings: Settings): Promise<void>;
 }
 
-const LS_KEY = 'stemsense.settings.v1';
+export const SETTINGS_KEY = 'stemsense.settings.v1';
+/** Fired on `document` after the web app saves, so the extension's content script can copy it. */
+export const SETTINGS_SAVED_EVENT = 'stemsense:settings-saved';
 
 export const localStorageBackend: SettingsStorage = {
   async load() {
     try {
-      const raw = globalThis.localStorage?.getItem(LS_KEY);
+      const raw = globalThis.localStorage?.getItem(SETTINGS_KEY);
       return raw ? (JSON.parse(raw) as Partial<Settings>) : null;
     } catch {
       return null;
@@ -65,7 +71,8 @@ export const localStorageBackend: SettingsStorage = {
   },
   async save(s) {
     try {
-      globalThis.localStorage?.setItem(LS_KEY, JSON.stringify(s));
+      globalThis.localStorage?.setItem(SETTINGS_KEY, JSON.stringify(s));
+      globalThis.document?.dispatchEvent(new Event(SETTINGS_SAVED_EVENT));
     } catch {
       /* storage full or blocked: settings simply don't persist */
     }
@@ -96,6 +103,7 @@ export function sanitize(raw: Partial<Settings> | null | undefined): Settings {
   const oneOf = (...vals: unknown[]) => (v: unknown) => vals.includes(v);
   const isNum = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
   const isBool = (v: unknown) => typeof v === 'boolean';
+  pick('profile', oneOf(null, 'listen', 'reading', 'steps'));
   pick('outputMode', oneOf('voice', 'screenreader'));
   pick('rate', isNum);
   pick('pitch', isNum);
@@ -125,10 +133,13 @@ export class SettingsStore {
 
   constructor(backend: SettingsStorage) {
     this.backend = backend;
-    this.ready = backend.load().then((raw) => {
-      this.state = sanitize(raw);
-      this.emit();
-    });
+    this.ready = this.reload();
+  }
+
+  /** Read the stored settings again, e.g. after another page changed them. */
+  async reload(): Promise<void> {
+    this.state = sanitize(await this.backend.load());
+    this.emit();
   }
 
   whenReady(): Promise<void> {

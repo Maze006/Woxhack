@@ -152,7 +152,7 @@
 .ss-button.is-listening {
   background: var(--ss-focus);
   border-color: var(--ss-focus);
-  color: #fff;
+  color: var(--ss-bg);
 }
 .export-bar {
   margin-top: 1rem;
@@ -160,4 +160,53 @@
 .export-bar h3 {
   font-size: 1rem;
   margin: 0 0 0.4rem;
+}
+
+/* Simple "what do you want to open" picker for the visual profiles. */
+.input-panel.is-simple {
+  padding: 1.5rem;
+}
+.input-panel.is-simple h2 {
+  font-size: 1.7rem;
+}
+.pick-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: 1rem;
+  margin: 1rem 0;
+}
+.pick-card {
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  padding: 1rem 1.2rem;
+  min-height: 6rem;
+  border: 3px solid var(--ss-accent);
+  border-radius: 12px;
+  background: var(--ss-bg);
+  color: var(--ss-fg);
+  cursor: pointer;
+}
+.pick-card:hover {
+  background: var(--ss-focus-bg);
+}
+.pick-card strong {
+  display: block;
+  font-size: 1.3rem;
+}
+.input-panel details {
+  margin-top: 0.75rem;
+}
+.input-panel summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 0.4rem 0;
+}
+
+.voice-bar {
+  background: var(--ss-focus-bg);
+  border: 3px solid var(--ss-focus);
+  border-radius: var(--ss-radius);
+  padding: 0.7rem 1rem;
+  font-size: 1.15rem;
 }
