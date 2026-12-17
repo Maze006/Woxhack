@@ -210,3 +210,199 @@
   padding: 0.7rem 1rem;
   font-size: 1.15rem;
 }
+
+/* ---------- Integrated Workspace Tabs & Built-in OCR Tool ---------- */
+.workspace-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.workspace-header-row h2 {
+  margin: 0;
+}
+.workspace-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.workspace-tab {
+  font-weight: 600;
+}
+.workspace-editor-form {
+  margin-top: 1rem;
+}
+
+.ocr-tool {
+  border: 2px solid var(--ss-border);
+  border-radius: 10px;
+  padding: 1rem;
+  background: var(--ss-bg);
+  display: grid;
+  gap: 0.85rem;
+}
+.ocr-tool.is-drop-active {
+  border-color: var(--ss-focus);
+  background: var(--ss-focus-bg);
+}
+.ocr-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.ocr-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 700;
+  font-size: 0.92rem;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  border: 2px solid var(--ss-border);
+  background: var(--ss-panel);
+}
+.ocr-badge.is-ready {
+  border-color: var(--ss-v2);
+  color: var(--ss-v2);
+}
+.ocr-badge.is-warming,
+.ocr-badge.is-checking {
+  border-color: var(--ss-v1);
+  color: var(--ss-v1);
+}
+.ocr-badge.is-offline {
+  border-color: var(--ss-v5);
+  color: var(--ss-v5);
+}
+.ocr-auto-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ocr-dropzone {
+  border: 2px dashed var(--ss-accent);
+  border-radius: 8px;
+  padding: 0.9rem 1rem;
+  background: var(--ss-panel);
+}
+.ocr-drop-lead {
+  margin: 0 0 0.6rem;
+}
+.ocr-drop-lead kbd {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  background: var(--ss-bg);
+  border: 1px solid var(--ss-border);
+  border-radius: 4px;
+  padding: 0.05rem 0.35rem;
+}
+.ocr-stage-container {
+  display: grid;
+  gap: 0.65rem;
+}
+.ocr-canvas-wrap canvas {
+  max-width: 100%;
+  height: auto;
+}
+.ocr-region-details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+/* Extension side panel quick workspace & OCR tools */
+.ext-workspace-box {
+  background: var(--ss-panel);
+  border: 1px solid var(--ss-border);
+  border-radius: var(--ss-radius);
+  padding: 0.85rem;
+  display: grid;
+  gap: 0.65rem;
+}
+.ext-workspace-box h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.ext-workspace-box textarea {
+  width: 100%;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 0.92rem;
+  padding: 0.45rem;
+  border: 1px solid var(--ss-border);
+  border-radius: var(--ss-radius);
+  background: var(--ss-bg);
+  color: var(--ss-fg);
+  resize: vertical;
+}
+.ext-snip-wrap {
+  max-height: 45vh;
+  overflow: auto;
+  border: 1px solid var(--ss-border);
+  background: #fff;
+}
+.ext-snip-wrap canvas {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+/* ---------- Audio overview (Blind / Listen Mode) & Text Pop-up (Visual Modes) ---------- */
+.audio-overview-panel {
+  background: var(--ss-panel);
+  border: 2px solid var(--ss-accent);
+  border-radius: 10px;
+  padding: 1rem 1.25rem;
+  display: grid;
+  gap: 0.65rem;
+}
+.audio-overview-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.audio-overview-header h2 {
+  margin: 0.15rem 0 0;
+  font-size: 1.25rem;
+}
+.audio-overview-tag {
+  display: inline-block;
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ss-accent);
+}
+.audio-overview-headline {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  border-left: 4px solid var(--ss-accent);
+  padding-left: 0.7rem;
+}
+.audio-overview-list {
+  margin: 0;
+  padding-left: 1.3rem;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.overview-popup {
+  max-width: min(38rem, 92vw);
+}
+.overview-popup-lead {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 0.4rem 0 0.8rem;
+}
+.overview-popup-list {
+  margin: 0 0 0.5rem;
+  padding-left: 1.35rem;
+  display: grid;
+  gap: 0.5rem;
+}

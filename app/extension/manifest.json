@@ -1,14 +1,20 @@
 {
   "manifest_version": 3,
   "name": "STEMSense: equations by ear",
-  "version": "0.1.0",
-  "description": "Explore the equations on any web page by ear, keyboard and braille. Works offline; nothing leaves your computer.",
+  "version": "0.2.0",
+  "description": "Explore equations on any web page or browser PDF by ear, keyboard, OCR and braille, or open directly in the main STEMSense workspace.",
   "minimum_chrome_version": "116",
   "permissions": [
     "contextMenus",
     "sidePanel",
     "storage",
-    "activeTab"
+    "activeTab",
+    "tabs"
+  ],
+  "host_permissions": [
+    "<all_urls>",
+    "http://127.0.0.1:8000/*",
+    "http://localhost:5173/*"
   ],
   "background": {
     "service_worker": "background.js",

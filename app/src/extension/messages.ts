@@ -1,4 +1,5 @@
-/** Messages between the extension's background worker, content script and side panel (P8). */
+/** Messages between the extension's background worker, content script and side panel (P8+). */
+import type { WorkspaceHandoff } from '../ingest/handoff';
 import type { PageEquation } from './find-math';
 
 export type EquationRequest =
@@ -27,4 +28,17 @@ export interface PanelState extends EquationReply {
   copied?: boolean;
 }
 
+export type RuntimePanelMessage =
+  | { type: 'stemsense:panel'; tabId: number; req: EquationRequest }
+  | { type: 'stemsense:open-workspace'; handoff: WorkspaceHandoff }
+  | { type: 'stemsense:capture-tab' };
+
+export interface CaptureTabReply {
+  ok: boolean;
+  dataUrl?: string;
+  pageTitle?: string;
+  error?: string;
+}
+
 export const STATE_KEY = 'stemsense:panel';
+export const DEFAULT_WORKSPACE_ORIGIN = 'http://localhost:5173/';

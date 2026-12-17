@@ -442,6 +442,54 @@
   content: ' ✓';
 }
 
+.start-prefs {
+  width: 100%;
+  background: var(--ss-panel);
+  border: 2px solid var(--ss-border);
+  border-radius: 14px;
+  padding: 1rem 1.25rem;
+  font-size: 1rem;
+}
+.start-prefs-title {
+  margin: 0 0 0.75rem;
+  font-size: 1.15rem;
+}
+.start-prefs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  gap: 0.85rem 1.25rem;
+  align-items: end;
+}
+.start-pref-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.start-pref-item label {
+  font-weight: 600;
+}
+.start-pref-item select,
+.start-pref-item input[type='range'] {
+  font: inherit;
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--ss-radius);
+  border: 1px solid var(--ss-border);
+  background: var(--ss-bg);
+  color: var(--ss-fg);
+}
+.start-pref-item.is-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  padding-bottom: 0.35rem;
+}
+.start-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
 /* ---------- One colour per variable (each at least 4.5:1 on its backgrounds) ---------- */
 :root {
   --ss-v0: #005a9c;

@@ -1,14 +1,18 @@
 /// <reference types="chrome" />
 /**
- * Content script (P8): finds the equations on the page and answers the background worker.
- * It changes nothing on the page except a temporary outline around the equation being explored.
+ * Content script (P8+):
+ * - Finds equations on any web page and outlines the equation being explored
+ * - Forwards plain "M" and copied formulas while the side panel is open
+ * - On STEMSense's own workspace page, syncs preferences bi-directionally AND delivers extension
+ *   handoffs (typed equations, PDF/tab snips, OCR requests) straight into the live app
  */
+import { HANDOFF_DOM_EVENT, HANDOFF_EXT_KEY, HANDOFF_STORAGE_KEY, type WorkspaceHandoff } from '../ingest/handoff';
+import { readCopied } from './copied';
 import { equationContaining, findEquations, type PageEquation } from './find-math';
 import type { EquationReply, EquationRequest } from './messages';
-import { readCopied } from './copied';
 import { nearbyText } from './nearby-text';
 import { startPanelLink } from './panel-link';
-import { startSiteSync } from './settings-sync';
+import { isStemSenseSite, startSiteSync } from './settings-sync';
 
 startSiteSync();
 startPanelLink((e) => {
@@ -19,6 +23,34 @@ startPanelLink((e) => {
   const el = at instanceof Element ? at : at?.parentElement;
   return { type: 'copied', copied, count: list.length, nearby: copied.type === 'text' && el ? nearbyText(el) : undefined };
 });
+
+function deliverHandoffToPage(handoff: WorkspaceHandoff) {
+  try {
+    localStorage.setItem(HANDOFF_STORAGE_KEY, JSON.stringify(handoff));
+    document.dispatchEvent(new Event(HANDOFF_DOM_EVENT));
+  } catch {
+    /* ignore storage block */
+  }
+}
+
+function startHandoffBridge() {
+  if (!isStemSenseSite(location.href)) return;
+  const checkPending = async () => {
+    const r = await chrome.storage.local.get(HANDOFF_EXT_KEY);
+    const pending = r[HANDOFF_EXT_KEY] as WorkspaceHandoff | undefined;
+    if (!pending) return;
+    await chrome.storage.local.remove(HANDOFF_EXT_KEY);
+    deliverHandoffToPage(pending);
+  };
+  void checkPending().catch(() => undefined);
+  chrome.storage.onChanged?.addListener((changes, area) => {
+    if (area === 'local' && changes[HANDOFF_EXT_KEY]?.newValue) {
+      void checkPending().catch(() => undefined);
+    }
+  });
+}
+
+startHandoffBridge();
 
 let lastContext: Node | null = null;
 let current = -1;
@@ -85,9 +117,17 @@ function answer(req: EquationRequest): EquationReply {
   };
 }
 
-chrome.runtime.onMessage.addListener((msg: EquationRequest, _sender, sendResponse) => {
-  if (typeof msg?.type === 'string' && msg.type.startsWith('stemsense:')) {
-    sendResponse(answer(msg));
-  }
-  return false;
-});
+chrome.runtime.onMessage.addListener(
+  (msg: EquationRequest | { type: 'stemsense:deliver-handoff'; handoff: WorkspaceHandoff }, _sender, sendResponse) => {
+    if (msg?.type === 'stemsense:deliver-handoff') {
+      void chrome.storage.local.remove(HANDOFF_EXT_KEY).catch(() => undefined);
+      deliverHandoffToPage(msg.handoff);
+      sendResponse({ ok: true });
+      return false;
+    }
+    if (typeof msg?.type === 'string' && msg.type.startsWith('stemsense:')) {
+      sendResponse(answer(msg as EquationRequest));
+    }
+    return false;
+  },
+);
