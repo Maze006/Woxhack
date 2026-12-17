@@ -5,3 +5,4 @@ dist-extension/
 __pycache__/
 *.log
 .DS_Store
+.preferences.json

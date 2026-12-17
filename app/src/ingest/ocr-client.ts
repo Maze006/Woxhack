@@ -1,11 +1,28 @@
 /**
- * Client for the local OCR service (plan.md §6.6). The base URL is configurable because the
- * extension calls it from its background script.
+ * Client for the integrated STEMSense OCR engine (plan.md §6.6).
+ * On localhost web pages, prefers same-origin `/api/ocr` (proxied by Vite or served directly by
+ * FastAPI) and falls back transparently to `http://127.0.0.1:8000` (also used by the extension).
  */
-let baseUrl = 'http://127.0.0.1:8000';
+const DEFAULT_DIRECT_URL = 'http://127.0.0.1:8000';
+let customBaseUrl: string | null = null;
 
 export function setOcrBaseUrl(url: string): void {
-  baseUrl = url.replace(/\/+$/, '');
+  customBaseUrl = url ? url.replace(/\/+$/, '') : null;
+}
+
+function candidateUrls(path: 'health' | 'equation'): string[] {
+  if (customBaseUrl) {
+    return [path === 'health' ? `${customBaseUrl}/health` : `${customBaseUrl}/ocr/equation`];
+  }
+  const loc = globalThis.location;
+  const isLocalWeb =
+    !!loc && /^https?:$/.test(loc.protocol) && ['localhost', '127.0.0.1', '[::1]', '::1'].includes(loc.hostname);
+  if (isLocalWeb) {
+    return path === 'health'
+      ? ['/api/ocr/health', `${DEFAULT_DIRECT_URL}/health`]
+      : ['/api/ocr/equation', `${DEFAULT_DIRECT_URL}/ocr/equation`];
+  }
+  return [path === 'health' ? `${DEFAULT_DIRECT_URL}/health` : `${DEFAULT_DIRECT_URL}/ocr/equation`];
 }
 
 export interface OcrResult {
@@ -23,14 +40,18 @@ export class OcrError extends Error {
 }
 
 export async function ocrHealth(signal?: AbortSignal): Promise<{ ok: boolean; modelLoaded: boolean }> {
-  try {
-    const r = await fetch(`${baseUrl}/health`, { signal });
-    if (!r.ok) return { ok: false, modelLoaded: false };
-    const j = (await r.json()) as { model_loaded?: boolean };
-    return { ok: true, modelLoaded: !!j.model_loaded };
-  } catch {
-    return { ok: false, modelLoaded: false };
+  if (!ocrReachable()) return { ok: false, modelLoaded: false };
+  for (const url of candidateUrls('health')) {
+    try {
+      const r = await fetch(url, { signal });
+      if (!r.ok) continue;
+      const j = (await r.json()) as { status?: string; model_loaded?: boolean };
+      if (j.status === 'ok') return { ok: true, modelLoaded: !!j.model_loaded };
+    } catch (e) {
+      if ((e as Error)?.name === 'AbortError') return { ok: false, modelLoaded: false };
+    }
   }
+  return { ok: false, modelLoaded: false };
 }
 
 /**
@@ -43,35 +64,50 @@ export function ocrReachable(loc: { protocol: string; hostname: string } | undef
 }
 
 export const OCR_ONLINE_MESSAGE =
-  'Reading equations from images only works when STEMSense runs on your own computer with its OCR service. ' +
+  'Reading equations from images only works when STEMSense runs on your own computer with its built-in OCR engine. ' +
   'On this online version, please type or paste the equation as LaTeX instead.';
 
-/** Send an equation image; returns LaTeX for the user to confirm before parsing. */
+/** Send an equation image; returns LaTeX for the user to check or explore. */
 export async function recogniseEquation(image: Blob, signal?: AbortSignal): Promise<OcrResult> {
   if (!ocrReachable()) throw new OcrError(OCR_ONLINE_MESSAGE, true);
-  const form = new FormData();
-  form.append('image', image, (image as File).name || 'equation.png');
-  let r: Response;
-  try {
-    r = await fetch(`${baseUrl}/ocr/equation`, { method: 'POST', body: form, signal });
-  } catch (e) {
-    if ((e as Error).name === 'AbortError') throw e;
+  const urls = candidateUrls('equation');
+  let lastNetworkFailure = true;
+
+  for (const url of urls) {
+    const form = new FormData();
+    form.append('image', image, (image as File).name || 'equation.png');
+    let r: Response;
+    try {
+      r = await fetch(url, { method: 'POST', body: form, signal });
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') throw e;
+      continue;
+    }
+    // If Vite proxy returns 502/504 because port 8000 is still booting, try direct fallback or report offline.
+    if (r.status === 502 || r.status === 504) {
+      continue;
+    }
+    lastNetworkFailure = false;
+    if (!r.ok) {
+      let detail = `The equation reader failed (error ${r.status}).`;
+      try {
+        const j = (await r.json()) as { detail?: string };
+        if (j.detail) detail = j.detail;
+      } catch {
+        /* keep generic message */
+      }
+      throw new OcrError(detail, false);
+    }
+    const j = (await r.json()) as { latex?: string };
+    if (!j.latex) throw new OcrError('No equation was recognised in this image.', false);
+    return { latex: j.latex };
+  }
+
+  if (lastNetworkFailure) {
     throw new OcrError(
-      'The equation reader is not running. Start the OCR service on this computer, or type the equation as LaTeX instead.',
+      'The built-in OCR engine is still starting or unavailable. Wait a few seconds and try again, or type the equation as LaTeX.',
       true,
     );
   }
-  if (!r.ok) {
-    let detail = `The equation reader failed (error ${r.status}).`;
-    try {
-      const j = (await r.json()) as { detail?: string };
-      if (j.detail) detail = j.detail;
-    } catch {
-      /* keep generic message */
-    }
-    throw new OcrError(detail, false);
-  }
-  const j = (await r.json()) as { latex?: string };
-  if (!j.latex) throw new OcrError('No equation was recognised in this image.', false);
-  return { latex: j.latex };
+  throw new OcrError('No equation was recognised in this image.', false);
 }

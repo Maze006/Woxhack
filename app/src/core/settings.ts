@@ -1,6 +1,7 @@
 /**
  * User settings, persisted through a pluggable storage backend so the web app can use
- * localStorage and the extension can use chrome.storage (plan.md §6.10).
+ * localStorage (+ local machine preference sync on localhost) and the extension can use
+ * chrome.storage (plan.md §6.10).
  */
 import { useSyncExternalStore } from 'react';
 import type { Verbosity } from './navnode';
@@ -32,6 +33,8 @@ export interface Settings {
   theme: Theme;
   /** Speak position ("2 of 5") on focus. */
   announcePosition: boolean;
+  /** Automatically explore recognized equations right after OCR (LaTeX stays editable above). */
+  ocrAutoExplore: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -49,6 +52,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ndCream: false,
   theme: 'auto',
   announcePosition: true,
+  ocrAutoExplore: false,
 };
 
 export interface SettingsStorage {
@@ -59,6 +63,8 @@ export interface SettingsStorage {
 export const SETTINGS_KEY = 'stemsense.settings.v1';
 /** Fired on `document` after the web app saves, so the extension's content script can copy it. */
 export const SETTINGS_SAVED_EVENT = 'stemsense:settings-saved';
+/** Fired on `document` when external sync (e.g. extension) writes updated settings to localStorage. */
+export const SETTINGS_EXTERNAL_EVENT = 'stemsense:settings-external';
 
 export const localStorageBackend: SettingsStorage = {
   async load() {
@@ -76,6 +82,84 @@ export const localStorageBackend: SettingsStorage = {
     } catch {
       /* storage full or blocked: settings simply don't persist */
     }
+  },
+};
+
+function isLocalWebOrigin(): boolean {
+  const loc = globalThis.location;
+  if (!loc || !/^https?:$/.test(loc.protocol)) return false;
+  return ['localhost', '127.0.0.1', '[::1]', '::1'].includes(loc.hostname);
+}
+
+const PREFS_ENDPOINTS = ['/api/ocr/preferences', 'http://127.0.0.1:8000/preferences'];
+
+async function fetchMachinePreferences(): Promise<Partial<Settings> | null> {
+  if (typeof globalThis.fetch !== 'function') return null;
+  for (const url of PREFS_ENDPOINTS) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 600);
+    try {
+      const r = await fetch(url, { signal: ctrl.signal });
+      if (!r.ok) continue;
+      const data = (await r.json()) as unknown;
+      if (data && typeof data === 'object' && 'profile' in data) {
+        return data as Partial<Settings>;
+      }
+    } catch {
+      /* try next endpoint */
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
+async function saveMachinePreferences(s: Settings): Promise<void> {
+  if (typeof globalThis.fetch !== 'function') return;
+  for (const url of PREFS_ENDPOINTS) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 800);
+    try {
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(s),
+        signal: ctrl.signal,
+      });
+      if (r.ok) return;
+    } catch {
+      /* try fallback endpoint */
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/**
+ * Persistent backend for the web app: saves immediately in localStorage and also mirrors
+ * preferences to the integrated local service on localhost so first-time setup never has to be
+ * repeated across ports (5173/4173/8000), localhost vs 127.0.0.1, or browser sessions.
+ */
+export const persistentLocalBackend: SettingsStorage = {
+  async load() {
+    const local = await localStorageBackend.load();
+    if (local && local.profile != null) {
+      if (isLocalWebOrigin()) void saveMachinePreferences(sanitize(local));
+      return local;
+    }
+    if (isLocalWebOrigin()) {
+      const remote = await fetchMachinePreferences();
+      if (remote && remote.profile != null) {
+        const clean = sanitize(remote);
+        await localStorageBackend.save(clean);
+        return clean;
+      }
+    }
+    return local;
+  },
+  async save(s) {
+    await localStorageBackend.save(s);
+    if (isLocalWebOrigin()) void saveMachinePreferences(s);
   },
 };
 
@@ -117,6 +201,7 @@ export function sanitize(raw: Partial<Settings> | null | undefined): Settings {
   pick('ndCream', isBool);
   pick('theme', oneOf('auto', 'light', 'dark'));
   pick('announcePosition', isBool);
+  pick('ocrAutoExplore', isBool);
   s.rate = clamp(s.rate, 0.5, 2.5);
   s.pitch = clamp(s.pitch, 0.5, 1.5);
   s.earconVolume = clamp(s.earconVolume, 0, 1);

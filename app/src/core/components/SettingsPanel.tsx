@@ -211,6 +211,20 @@ export function SettingsPanel({ open, onClose, services }: SettingsPanelProps) {
             </select>
           </div>
         </fieldset>
+
+        <fieldset>
+          <legend>OCR &amp; scanning</legend>
+          <div className="ss-field">
+            <input
+              type="checkbox"
+              id={f('ocr-auto')}
+              checked={s.ocrAutoExplore}
+              onChange={(e) => set({ ocrAutoExplore: e.target.checked })}
+            />
+            <label htmlFor={f('ocr-auto')}>Explore recognized equations immediately after OCR scan</label>
+          </div>
+          <p className="ss-hint">The LaTeX stays editable in the input box so you can still tweak anything.</p>
+        </fieldset>
       </form>
       <div className="ss-dialog-actions">
         <button type="button" className="ss-button" onClick={onClose}>

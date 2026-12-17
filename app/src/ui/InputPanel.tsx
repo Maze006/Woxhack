@@ -1,73 +1,165 @@
-/** Where content comes in: paste box, file picker, equation images, type choice and samples. */
-import { useId, useRef, useState } from 'react';
+/**
+ * Unified workspace input panel: built-in OCR & browser-tab snipper, PDF reader with region OCR &
+ * plot digitizer, paste/type editor (supporting plain-text formulas too), and samples — persisted
+ * across refreshes and connected to the browser extension handoff.
+ */
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ModuleId, ModuleInput, Sample, StemModule } from '../core/module';
+import {
+  dataUrlToBlob,
+  loadWorkspaceDraft,
+  saveWorkspaceDraft,
+  type WorkspaceHandoff,
+  type WorkspaceTool,
+} from '../ingest/handoff';
 import { OcrError, recogniseEquation } from '../ingest/ocr-client';
+import { OcrTool, type IncomingOcrImage } from './OcrTool';
 import { PdfImport } from './PdfImport';
+
+export interface ExternalWorkspaceRequest {
+  handoff: WorkspaceHandoff;
+  seq: number;
+}
 
 export interface InputPanelProps {
   modules: StemModule[];
   busy: boolean;
+  ocrAutoExplore: boolean;
+  onToggleAutoExplore(value: boolean): void;
   onExplore(input: ModuleInput, moduleId: ModuleId | 'auto'): void;
   /** Show and speak a status message (error = assertive styling). */
   onStatus(message: string, kind: 'info' | 'error'): void;
-  /** Big example cards first, with everything technical folded away. */
+  /** Calmer layout for Easy reading / One step at a time, while keeping OCR & own work one click away. */
   simple?: boolean;
+  externalRequest?: ExternalWorkspaceRequest | null;
 }
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp'];
 
-export function InputPanel({ modules, busy, onExplore, onStatus, simple = false }: InputPanelProps) {
+export function InputPanel({
+  modules,
+  busy,
+  ocrAutoExplore,
+  onToggleAutoExplore,
+  onExplore,
+  onStatus,
+  simple = false,
+  externalRequest = null,
+}: InputPanelProps) {
   const id = useId();
-  const [text, setText] = useState('');
-  const [kind, setKind] = useState<ModuleId | 'auto'>('auto');
+  const [tool, setTool] = useState<WorkspaceTool>(() => loadWorkspaceDraft()?.tool ?? (simple ? 'samples' : 'paste'));
+  const [text, setText] = useState(() => loadWorkspaceDraft()?.text ?? '');
+  const [kind, setKind] = useState<ModuleId | 'auto'>(() => loadWorkspaceDraft()?.kind ?? 'auto');
   const [reading, setReading] = useState(false);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [pdfOpen, setPdfOpen] = useState(false);
+  const [incomingImage, setIncomingImage] = useState<IncomingOcrImage | null>(null);
+
   const fileRef = useRef<HTMLInputElement>(null);
-  const imageRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
+  const imgCounter = useRef(0);
+  const handledSeq = useRef(0);
+
   const chosen = kind === 'auto' ? undefined : modules.find((m) => m.id === kind);
-  const placeholder = chosen?.placeholder ?? 'Paste LaTeX, MathML, CSV, Graphviz DOT, JFLAP or a SPICE netlist here, or paste a screenshot of an equation…';
+  const placeholder =
+    chosen?.placeholder ??
+    'Paste LaTeX, plain math (x^2 + 3x = 5), MathML, CSV, Graphviz DOT, JFLAP or SPICE here, or press Ctrl+V to paste an equation screenshot for OCR…';
   const accept = modules.flatMap((m) => m.extensions).join(',');
   const hasEquations = modules.some((m) => m.id === 'equation');
+
+  useEffect(() => {
+    saveWorkspaceDraft({ tool, text, kind });
+  }, [tool, text, kind]);
+
+  /** OCR an equation image, put the LaTeX in the box, and optionally auto-explore. */
+  const readImage = useCallback(
+    async (img: Blob, forceAutoExplore?: boolean) => {
+      if (!hasEquations) {
+        onStatus('Equation reading is not available yet.', 'error');
+        return;
+      }
+      setReading(true);
+      setImageUrl((old) => {
+        if (old) URL.revokeObjectURL(old);
+        return URL.createObjectURL(img);
+      });
+      onStatus('Reading the equation with built-in OCR. This takes a few seconds.', 'info');
+      try {
+        const { latex } = await recogniseEquation(img);
+        setText(latex);
+        setKind('equation');
+        const shouldExplore = forceAutoExplore ?? ocrAutoExplore;
+        if (shouldExplore) {
+          onExplore({ text: latex }, 'equation');
+          onStatus('Equation recognized with OCR and opened in the explorer. You can edit the LaTeX any time.', 'info');
+        } else {
+          onStatus(
+            'I read the image as LaTeX and put it in the box below. Check or edit anything if needed, then press Explore.',
+            'info',
+          );
+          textRef.current?.focus();
+          textRef.current?.select();
+        }
+      } catch (err) {
+        onStatus(err instanceof OcrError ? err.message : `Could not read the image: ${(err as Error).message}`, 'error');
+      } finally {
+        setReading(false);
+      }
+    },
+    [hasEquations, ocrAutoExplore, onExplore, onStatus],
+  );
+
+  // Handle incoming handoffs from the Chrome/Edge extension, header "OCR Scanner" button, or global paste.
+  useEffect(() => {
+    if (!externalRequest || externalRequest.seq === handledSeq.current) return;
+    handledSeq.current = externalRequest.seq;
+    const h = externalRequest.handoff;
+    if (h.openTool) setTool(h.openTool);
+    if (h.kind) setKind(h.kind);
+    if (typeof h.text === 'string') {
+      setText(h.text);
+      if (!h.openTool) setTool('paste');
+      if (h.autoExplore && h.text.trim()) {
+        onExplore({ text: h.text, options: { plainText: true } }, h.kind ?? 'auto');
+      } else {
+        setTimeout(() => textRef.current?.focus(), 0);
+      }
+    }
+    if (h.imageDataUrl) {
+      setTool('ocr');
+      void dataUrlToBlob(h.imageDataUrl)
+        .then((blob) => {
+          imgCounter.current += 1;
+          setIncomingImage({
+            blob,
+            key: imgCounter.current,
+            runOcr: h.runOcr !== false,
+            sourceLabel: h.sourceTitle ? `Captured from ${h.sourceTitle}` : 'Captured from browser extension',
+          });
+        })
+        .catch((err: unknown) => {
+          onStatus(`Could not load handed-off image: ${(err as Error).message}`, 'error');
+        });
+    }
+  }, [externalRequest, onExplore, onStatus]);
 
   const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (IMAGE_TYPES.includes(file.type)) return readImage(file);
-    const content = await file.text();
-    setText(content);
-    onExplore({ text: content, filename: file.name }, kind);
-  };
-
-  /** OCR an equation image, then put the LaTeX in the box for the user to check (never auto-explore). */
-  const readImage = async (img: Blob) => {
-    if (!hasEquations) {
-      onStatus('Equation reading is not available yet.', 'error');
+    if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+      setTool('pdf');
       return;
     }
-    setReading(true);
-    setImageUrl((old) => {
-      if (old) URL.revokeObjectURL(old);
-      return URL.createObjectURL(img);
-    });
-    onStatus('Reading the equation in the image. This takes a few seconds.', 'info');
-    try {
-      const { latex } = await recogniseEquation(img);
-      setText(latex);
-      setKind('equation');
-      onStatus(
-        'I read the image as LaTeX and put it in the paste box. Please check it, correct anything wrong, then press Explore.',
-        'info',
-      );
-      textRef.current?.focus();
-      textRef.current?.select();
-    } catch (err) {
-      onStatus(err instanceof OcrError ? err.message : `Could not read the image: ${(err as Error).message}`, 'error');
-    } finally {
-      setReading(false);
+    if (IMAGE_TYPES.includes(file.type)) {
+      setTool('ocr');
+      imgCounter.current += 1;
+      setIncomingImage({ blob: file, key: imgCounter.current, runOcr: true, sourceLabel: file.name });
+      return;
     }
+    const content = await file.text();
+    setText(content);
+    setTool('paste');
+    onExplore({ text: content, filename: file.name }, kind);
   };
 
   const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -75,7 +167,9 @@ export function InputPanel({ modules, busy, onExplore, onStatus, simple = false 
     const file = item?.getAsFile();
     if (file) {
       e.preventDefault();
-      void readImage(file);
+      setTool('ocr');
+      imgCounter.current += 1;
+      setIncomingImage({ blob: file, key: imgCounter.current, runOcr: true, sourceLabel: 'Pasted screenshot' });
     }
   };
 
@@ -87,120 +181,99 @@ export function InputPanel({ modules, busy, onExplore, onStatus, simple = false 
     onExplore(s.input, m.id);
   };
 
-  const ownWork = (
-    <>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (text.trim()) onExplore({ text, options: { plainText: true } }, kind);
-        }}
-      >
-        <div className="input-row">
-          <label htmlFor={`${id}-kind`}>Type</label>
-          <select id={`${id}-kind`} value={kind} onChange={(e) => setKind(e.target.value as ModuleId | 'auto')}>
-            <option value="auto">Detect automatically</option>
-            {modules.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <label htmlFor={`${id}-text`} className="input-label">
-          Paste content
-        </label>
-        <textarea
-          id={`${id}-text`}
-          ref={textRef}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onPaste={onPaste}
-          placeholder={placeholder}
-          rows={6}
-          spellCheck={false}
-          aria-describedby={`${id}-hint`}
-        />
-        <p id={`${id}-hint`} className="ss-hint">
-          Then press Explore. Ctrl+Enter also explores. You can also paste a screenshot of an equation.
-        </p>
-        {imageUrl && (
-          <figure className="input-image">
-            <img src={imageUrl} alt="The equation image you gave. Its LaTeX reading is in the paste box." />
-            <figcaption>Image being read{reading ? '…' : ' (check the LaTeX above)'}</figcaption>
-          </figure>
-        )}
-        <div className="input-actions">
-          <button type="submit" className="ss-button" disabled={disabled || !text.trim()}>
-            {busy ? 'Working…' : 'Explore'}
-          </button>
-          <button type="button" className="ss-button secondary" onClick={() => fileRef.current?.click()} disabled={disabled}>
-            Open a file…
-          </button>
-          {hasEquations && (
-            <button type="button" className="ss-button secondary" onClick={() => imageRef.current?.click()} disabled={disabled}>
-              {reading ? 'Reading image…' : 'Read an equation image…'}
-            </button>
-          )}
-          <button type="button" className="ss-button secondary" onClick={() => setPdfOpen(true)} disabled={disabled} aria-expanded={pdfOpen}>
-            Import from a PDF…
-          </button>
-          <input ref={fileRef} type="file" accept={[accept, ...IMAGE_TYPES].filter(Boolean).join(',')} onChange={onFile} hidden aria-hidden="true" tabIndex={-1} />
-          <input ref={imageRef} type="file" accept={IMAGE_TYPES.join(',')} onChange={onFile} hidden aria-hidden="true" tabIndex={-1} />
-        </div>
-      </form>
-      {pdfOpen && (
-        <PdfImport
-          disabled={disabled}
-          onEquationImage={(img) => void readImage(img)}
-          onPlotCsv={(csv, warnings) => {
-            setText(csv);
-            setKind('plot');
-            // Explore first: it clears the status line, and this message should stay visible.
-            onExplore({ text: csv, filename: 'digitized.csv' }, 'plot');
-            onStatus(`I digitized the chart into a table and opened it as a plot. ${warnings.join(' ')}`, 'info');
-          }}
-          onStatus={onStatus}
-          onClose={() => setPdfOpen(false)}
-        />
+  const handlePlotCsv = (csv: string, warnings: string[]) => {
+    setText(csv);
+    setKind('plot');
+    onExplore({ text: csv, filename: 'digitized.csv' }, 'plot');
+    onStatus(`I digitized the chart into a table and opened it as a plot. ${warnings.join(' ')}`, 'info');
+  };
+
+  const toolButtons: { id: WorkspaceTool; label: string }[] = [
+    { id: 'ocr', label: 'OCR Scanner & Tab Snip' },
+    { id: 'pdf', label: 'Open PDF & OCR' },
+    { id: 'paste', label: 'Type or Paste' },
+    { id: 'samples', label: 'Examples' },
+  ];
+
+  const editorForm = (
+    <form
+      className="workspace-editor-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (text.trim()) onExplore({ text, options: { plainText: true } }, kind);
+      }}
+    >
+      <div className="input-row">
+        <label htmlFor={`${id}-kind`}>Type</label>
+        <select id={`${id}-kind`} value={kind} onChange={(e) => setKind(e.target.value as ModuleId | 'auto')}>
+          <option value="auto">Detect automatically</option>
+          {modules.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <label htmlFor={`${id}-text`} className="input-label">
+        {tool === 'ocr' || tool === 'pdf' ? 'Recognized LaTeX / STEM content (check or edit, then Explore)' : 'Type or paste content'}
+      </label>
+      <textarea
+        id={`${id}-text`}
+        ref={textRef}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onPaste={onPaste}
+        placeholder={placeholder}
+        rows={tool === 'ocr' || tool === 'pdf' ? 4 : 6}
+        spellCheck={false}
+        aria-describedby={`${id}-hint`}
+      />
+      <p id={`${id}-hint`} className="ss-hint">
+        Press Explore (or Ctrl+Enter). Plain math like x^2 + 3x = 5 works too, and Ctrl+V pasting a screenshot runs OCR.
+      </p>
+      {imageUrl && tool === 'paste' && (
+        <figure className="input-image">
+          <img src={imageUrl} alt="The equation image you scanned. Its LaTeX reading is in the box above." />
+          <figcaption>Last scanned equation image{reading ? ' (reading…)' : ''}</figcaption>
+        </figure>
       )}
-    </>
+      <div className="input-actions">
+        <button type="submit" className="ss-button" disabled={disabled || !text.trim()}>
+          {busy ? 'Working…' : reading ? 'Reading OCR…' : 'Explore'}
+        </button>
+        <button type="button" className="ss-button secondary" onClick={() => fileRef.current?.click()} disabled={disabled}>
+          Open file or image…
+        </button>
+        {text && (
+          <button
+            type="button"
+            className="ss-button secondary"
+            disabled={disabled}
+            onClick={() => {
+              setText('');
+              setImageUrl(null);
+              textRef.current?.focus();
+            }}
+          >
+            Clear
+          </button>
+        )}
+        <input
+          ref={fileRef}
+          type="file"
+          accept={[accept, ...IMAGE_TYPES, 'application/pdf', '.pdf'].filter(Boolean).join(',')}
+          onChange={onFile}
+          hidden
+          aria-hidden="true"
+          tabIndex={-1}
+        />
+      </div>
+    </form>
   );
 
-  const samples = modules.some((m) => m.samples.length > 0) && (
-        <div className="samples">
-          <h3>Samples</h3>
-          {modules
-            .filter((m) => m.samples.length > 0)
-            .map((m) => (
-              <div key={m.id} className="sample-group" role="group" aria-label={`${m.name} samples`}>
-                <span className="sample-group-name" aria-hidden="true">
-                  {m.name}
-                </span>
-                {m.samples.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className="ss-button secondary sample"
-                    title={s.description}
-                    aria-description={s.description}
-                    disabled={disabled}
-                    onClick={() => openSample(m, s)}
-                  >
-                    {s.title}
-                  </button>
-                ))}
-              </div>
-            ))}
-        </div>
-      );
-
-  if (simple) {
-    return (
-      <section className="input-panel is-simple" aria-labelledby={`${id}-h`}>
-        <h2 id={`${id}-h`} tabIndex={-1}>
-          What do you want to open?
-        </h2>
-        <p>Pick an example, or use your own work.</p>
+  const samplesBlock = modules.some((m) => m.samples.length > 0) && (
+    <div className="samples">
+      {simple && (
         <div className="pick-cards">
           {modules
             .filter((m) => m.samples.length > 0)
@@ -210,25 +283,86 @@ export function InputPanel({ modules, busy, onExplore, onStatus, simple = false 
               </button>
             ))}
         </div>
-        <details>
-          <summary>More examples</summary>
-          {samples}
-        </details>
-        <details>
-          <summary>Use my own work</summary>
-          {ownWork}
-        </details>
-      </section>
-    );
-  }
+      )}
+      <h3>{simple ? 'All examples' : 'Samples'}</h3>
+      {modules
+        .filter((m) => m.samples.length > 0)
+        .map((m) => (
+          <div key={m.id} className="sample-group" role="group" aria-label={`${m.name} samples`}>
+            <span className="sample-group-name" aria-hidden="true">
+              {m.name}
+            </span>
+            {m.samples.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                className="ss-button secondary sample"
+                title={s.description}
+                aria-description={s.description}
+                disabled={disabled}
+                onClick={() => openSample(m, s)}
+              >
+                {s.title}
+              </button>
+            ))}
+          </div>
+        ))}
+    </div>
+  );
 
   return (
-    <section className="input-panel" aria-labelledby={`${id}-h`}>
-      <h2 id={`${id}-h`} tabIndex={-1}>
-        Open content
-      </h2>
-      {ownWork}
-      {samples}
+    <section className={`input-panel${simple ? ' is-simple' : ''}`} aria-labelledby={`${id}-h`}>
+      <div className="workspace-header-row">
+        <h2 id={`${id}-h`} tabIndex={-1}>
+          {simple ? 'What do you want to work on?' : 'Workspace & Built-in OCR'}
+        </h2>
+        <div className="workspace-tabs" role="group" aria-label="Workspace tools">
+          {toolButtons.map((tb) => (
+            <button
+              key={tb.id}
+              type="button"
+              className={`ss-button ${tool === tb.id ? '' : 'secondary'} workspace-tab`}
+              aria-pressed={tool === tb.id}
+              onClick={() => setTool(tb.id)}
+            >
+              {tb.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {tool === 'ocr' && (
+        <>
+          <OcrTool
+            disabled={disabled}
+            ocrAutoExplore={ocrAutoExplore}
+            onToggleAutoExplore={onToggleAutoExplore}
+            onRecogniseBlob={(blob) => void readImage(blob)}
+            onPlotCsv={handlePlotCsv}
+            onOpenPdfTool={() => setTool('pdf')}
+            onStatus={onStatus}
+            incomingImage={incomingImage}
+          />
+          {editorForm}
+        </>
+      )}
+
+      {tool === 'pdf' && (
+        <>
+          <PdfImport
+            disabled={disabled}
+            onEquationImage={(img) => void readImage(img)}
+            onPlotCsv={handlePlotCsv}
+            onStatus={onStatus}
+            onClose={() => setTool('ocr')}
+          />
+          {editorForm}
+        </>
+      )}
+
+      {tool === 'paste' && editorForm}
+
+      {tool === 'samples' && samplesBlock}
     </section>
   );
 }

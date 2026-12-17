@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SETTINGS_KEY, SETTINGS_SAVED_EVENT, localStorageBackend, sanitize, DEFAULT_SETTINGS } from '../core/settings';
 import { profileSettings } from '../core/profile';
-import { SYNC_KEY, chromeBackend, copySiteSettings, isStemSenseSite } from './settings-sync';
+import { SYNC_KEY, chromeBackend, copySiteSettings, isStemSenseSite, pullExtensionSettingsToSite } from './settings-sync';
 
 function area() {
   const data: Record<string, unknown> = {};
@@ -48,5 +48,13 @@ describe('sharing settings with the extension', () => {
     for (const ok of ['http://localhost:5173/', 'http://127.0.0.1:4173/x', 'https://maze006.github.io/Woxhack/']) expect(isStemSenseSite(ok)).toBe(true);
     for (const no of ['https://example.com/', 'http://localhost:3000/', 'https://maze006.github.io/other/', 'https://maze006.github.io.evil.com/Woxhack/'])
       expect(isStemSenseSite(no)).toBe(false);
+  });
+
+  it('restores extension preferences into the site when the site has no saved profile yet', async () => {
+    await chromeBackend.save({ ...DEFAULT_SETTINGS, ...profileSettings('listen', true), rate: 1.4 });
+    expect(await pullExtensionSettingsToSite()).toBe(true);
+    const loaded = sanitize(await localStorageBackend.load());
+    expect(loaded.profile).toBe('listen');
+    expect(loaded.rate).toBe(1.4);
   });
 });

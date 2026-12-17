@@ -1,14 +1,19 @@
 /// <reference types="chrome" />
 /**
- * Extension side panel (P8): explores the equation the user picked on the page with the same
- * navigator, speech and braille as the web app. Locale files come from the extension itself.
+ * Extension side panel (P8+):
+ * - Explores equations on any web page by ear, keyboard, step-by-step, and braille
+ * - Supports plain "M" to explore at the cursor and copying/pasting plain-text or LaTeX formulas
+ * - Lets a student viewing a PDF, slide deck, or scanned page snip any visible region for instant OCR
+ * - Lets a student type or paste content directly in the extension and explore here OR jump straight
+ *   to the main STEMSense workspace with OCR & their work preloaded
  */
-import { StrictMode, useCallback, useEffect, useState } from 'react';
+import { StrictMode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource/atkinson-hyperlegible/400.css';
 import '@fontsource/atkinson-hyperlegible/700.css';
 import '../ui/base.css';
 import '../ui/app.css';
+import '../ui/pdf-import.css';
 import { useApplyAppearance } from '../core/appearance';
 import { HelpDialog } from '../core/components/HelpDialog';
 import { SettingsPanel } from '../core/components/SettingsPanel';
@@ -19,9 +24,17 @@ import { Explorer } from '../core/navigator/Explorer';
 import { StepExplorer } from '../core/navigator/StepExplorer';
 import { createCoreServices, type CoreServices } from '../core/services';
 import { useSettings } from '../core/settings';
+import { blobToDataUrl, type WorkspaceHandoff } from '../ingest/handoff';
+import { OcrError, recogniseEquation } from '../ingest/ocr-client';
 import equationModule, { setSreBasePath } from '../modules/equation';
-import { STATE_KEY, type EquationReply, type EquationRequest, type PanelState } from './messages';
 import { looksLikeFormula } from '../modules/equation/plain';
+import {
+  STATE_KEY,
+  type CaptureTabReply,
+  type EquationReply,
+  type EquationRequest,
+  type PanelState,
+} from './messages';
 import { followActiveTab, isQuickKey } from './panel-link';
 import { chromeBackend, onStoredSettingsChange } from './settings-sync';
 
@@ -29,9 +42,41 @@ setSreBasePath(chrome.runtime.getURL('sre/mathmaps'));
 const services = createCoreServices(chromeBackend);
 onStoredSettingsChange(() => void services.settings.reload());
 
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp'];
+
+interface Region {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+const WHOLE: Region = { left: 0, top: 0, width: 1, height: 1 };
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
+function cropCanvasPng(canvas: HTMLCanvasElement, r: Region): Promise<Blob> {
+  const x = Math.max(0, Math.round(r.left * canvas.width));
+  const y = Math.max(0, Math.round(r.top * canvas.height));
+  const w = Math.min(canvas.width - x, Math.round(r.width * canvas.width));
+  const h = Math.min(canvas.height - y, Math.round(r.height * canvas.height));
+  if (w < 4 || h < 4) return Promise.reject(new Error('Selected region is too small. Drag a box around the equation.'));
+  const pad = 12;
+  const out = document.createElement('canvas');
+  out.width = w + 2 * pad;
+  out.height = h + 2 * pad;
+  const ctx = out.getContext('2d');
+  if (!ctx) return Promise.reject(new Error('Could not read cropped image.'));
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, out.width, out.height);
+  ctx.drawImage(canvas, x, y, w, h, pad, pad, w, h);
+  return new Promise((resolve, reject) =>
+    out.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not encode cropped PNG.'))), 'image/png'),
+  );
+}
+
 interface Loaded {
   tree: NavNode;
   warnings: string[];
+  sourceText: string;
   key: number;
 }
 
@@ -42,46 +87,169 @@ async function activeTabId(): Promise<number | undefined> {
 
 function Panel({ services }: { services: CoreServices }) {
   useApplyAppearance(services);
-  const { profile } = useSettings(services.settings);
+  const { profile, ocrAutoExplore } = useSettings(services.settings);
   const simple = profile === 'reading' || profile === 'steps';
+  const id = useId();
   const [ready, setReady] = useState(false);
   const [choosing, setChoosing] = useState(false);
   useEffect(() => {
     void services.settings.whenReady().then(() => setReady(true));
   }, [services]);
+
   const [state, setState] = useState<PanelState | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [customText, setCustomText] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const [hasSnip, setHasSnip] = useState(false);
+  const [snipTitle, setSnipTitle] = useState('');
+  const [region, setRegion] = useState<Region>(WHOLE);
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  const request = useCallback(async (req: EquationRequest, tabId?: number) => {
-    const id = tabId ?? state?.tabId ?? (await activeTabId());
-    if (id === undefined) return;
-    const reply = (await chrome.runtime.sendMessage({ type: 'stemsense:panel', tabId: id, req })) as EquationReply | null;
-    if (!reply) setState({ index: -1, count: 0, equation: null, pageTitle: '', tabId: id, at: Date.now() });
-  }, [state?.tabId]);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; y: number } | null>(null);
+  const loadKey = useRef(1);
 
-  // M explores the equation at the cursor; copying a formula on the page, or pasting one here
-  // (from a PDF, say), explains it.
+  const parseEquationHere = useCallback(
+    async (source: string, plainText = false) => {
+      const trimmed = source.trim();
+      if (!trimmed) return;
+      setBusy(true);
+      setError(null);
+      try {
+        const r = await equationModule.parse({
+          text: trimmed,
+          options: { mathStyle: services.settings.get().mathStyle, plainText },
+        });
+        loadKey.current += 1;
+        setLoaded({ tree: r.tree, warnings: r.warnings, sourceText: trimmed, key: loadKey.current });
+      } catch (e: unknown) {
+        const msg =
+          e instanceof ParseError
+            ? `This equation could not be read here (try Work on Main Page for plots, circuits or state machines): ${e.message}`
+            : `Something went wrong: ${(e as Error).message}`;
+        setError(msg);
+        services.earcons.play('error');
+        services.speech.speak(msg);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [services],
+  );
+
+  const sendToMainWorkspace = useCallback(async (handoff: Omit<WorkspaceHandoff, 'at'>) => {
+    await chrome.runtime.sendMessage({
+      type: 'stemsense:open-workspace',
+      handoff: { ...handoff, at: Date.now() },
+    });
+  }, []);
+
+  const request = useCallback(
+    async (req: EquationRequest, tabId?: number) => {
+      const targetTab = tabId ?? state?.tabId ?? (await activeTabId());
+      if (targetTab === undefined) return;
+      const reply = (await chrome.runtime.sendMessage({
+        type: 'stemsense:panel',
+        tabId: targetTab,
+        req,
+      })) as EquationReply | null;
+      if (!reply) setState({ index: -1, count: 0, equation: null, pageTitle: '', tabId: targetTab, at: Date.now() });
+    },
+    [state?.tabId],
+  );
+
+  const drawDataUrlToSnip = useCallback(async (dataUrl: string, title: string) => {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not decode captured image.'));
+      el.src = dataUrl;
+    });
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.width = img.naturalWidth || img.width;
+    canvas.height = img.naturalHeight || img.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0);
+    setHasSnip(true);
+    setSnipTitle(title);
+    setRegion(WHOLE);
+  }, []);
+
+  const runOcrInExtension = useCallback(
+    async (blob: Blob) => {
+      setOcrBusy(true);
+      setError(null);
+      setInfo('Reading equation with OCR…');
+      try {
+        const { latex } = await recogniseEquation(blob);
+        setCustomText(latex);
+        if (ocrAutoExplore) {
+          setInfo('Equation recognized and loaded below.');
+          await parseEquationHere(latex, false);
+        } else {
+          setInfo('Equation recognized into the box below. Press Explore here or Work on Main Page.');
+        }
+      } catch (e) {
+        setError(e instanceof OcrError ? e.message : `OCR failed: ${(e as Error).message}`);
+        setInfo(null);
+      } finally {
+        setOcrBusy(false);
+      }
+    },
+    [ocrAutoExplore, parseEquationHere],
+  );
+
+  // M explores the equation at the cursor; copying a formula on the page, or pasting one in the
+  // panel (from a PDF or screenshot), explains it.
   useEffect(() => {
     const explore = (tabId?: number) => void request({ type: 'stemsense:current' }, tabId);
     const explain = (text: string, count: number, tabId: number) =>
       void chrome.storage.session.set({
-        [STATE_KEY]: { index: -1, count, equation: { source: text, format: 'latex' }, pageTitle: '', tabId, at: Date.now(), copied: true } satisfies PanelState,
+        [STATE_KEY]: {
+          index: -1,
+          count,
+          equation: { source: text, format: 'latex' },
+          pageTitle: '',
+          tabId,
+          at: Date.now(),
+          copied: true,
+        } satisfies PanelState,
       });
     const stop = followActiveTab((m, tabId) => {
       if (m.type === 'explore') explore(tabId);
       else if (m.copied.type === 'equation') void request({ type: 'stemsense:goto', index: m.copied.index }, tabId);
       else explain(m.copied.text, m.count, tabId);
     });
-    const onPaste = (e: ClipboardEvent) => {
+    const onDocPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.isContentEditable)) return;
+      const items = e.clipboardData?.items;
+      if (items) {
+        const imgItem = Array.from(items).find((i) => i.kind === 'file' && IMAGE_TYPES.includes(i.type));
+        const file = imgItem?.getAsFile();
+        if (file) {
+          e.preventDefault();
+          void blobToDataUrl(file).then(async (url) => {
+            await drawDataUrlToSnip(url, 'pasted screenshot');
+            await runOcrInExtension(file);
+          });
+          return;
+        }
+      }
       const text = e.clipboardData?.getData('text/plain').trim() ?? '';
-      if (looksLikeFormula(text)) void activeTabId().then((id) => explain(text, 0, id ?? -1));
+      if (looksLikeFormula(text)) void activeTabId().then((tab) => explain(text, 0, tab ?? -1));
       else if (text) services.speech.speak('That does not look like a formula.');
     };
-    document.addEventListener('paste', onPaste);
+    document.addEventListener('paste', onDocPaste);
     const onKey = (e: KeyboardEvent) => {
       if (!isQuickKey(e)) return;
       e.preventDefault();
@@ -91,11 +259,11 @@ function Panel({ services }: { services: CoreServices }) {
     return () => {
       stop();
       document.removeEventListener('keydown', onKey);
-      document.removeEventListener('paste', onPaste);
+      document.removeEventListener('paste', onDocPaste);
     };
-  }, [request, services]);
+  }, [request, services, drawDataUrlToSnip, runOcrInExtension]);
 
-  // The background worker writes the chosen equation to session storage; follow it.
+  // Follow session storage updates from context menu / keyboard shortcuts.
   useEffect(() => {
     let first = true;
     void chrome.storage.session.get(STATE_KEY).then(async (r) => {
@@ -112,8 +280,7 @@ function Panel({ services }: { services: CoreServices }) {
     };
     chrome.storage.onChanged.addListener(onChange);
     return () => chrome.storage.onChanged.removeListener(onChange);
-    // Runs once, when the panel opens.
-  }, []);
+  }, [request]);
 
   useEffect(() => {
     const eq = state?.equation;
@@ -121,28 +288,93 @@ function Panel({ services }: { services: CoreServices }) {
       setLoaded(null);
       return;
     }
-    let live = true;
-    setBusy(true);
+    setCustomText(eq.source);
+    void parseEquationHere(eq.source, !!state.copied);
+  }, [state, parseEquationHere]);
+
+  const snipCurrentTab = async () => {
     setError(null);
-    equationModule
-      .parse({ text: eq.source, options: { mathStyle: services.settings.get().mathStyle, plainText: state.copied } })
-      .then((r) => live && setLoaded({ tree: r.tree, warnings: r.warnings, key: state.at }))
-      .catch((e: unknown) => {
-        if (!live) return;
-        const msg = e instanceof ParseError ? `This equation could not be read: ${e.message}` : `Something went wrong: ${(e as Error).message}`;
-        setError(msg);
-        setLoaded(null);
-        services.earcons.play('error');
-        services.speech.speak(msg);
-      })
-      .finally(() => live && setBusy(false));
-    return () => {
-      live = false;
-    };
-  }, [state, services]);
+    setInfo(null);
+    const res = (await chrome.runtime.sendMessage({ type: 'stemsense:capture-tab' })) as CaptureTabReply;
+    if (!res?.ok || !res.dataUrl) {
+      setError(res?.error || 'Could not capture the current tab.');
+      return;
+    }
+    try {
+      await drawDataUrlToSnip(res.dataUrl, res.pageTitle || 'open tab');
+      const msg = 'Captured tab! Drag over the equation below, then press Read snip here or Send snip to Main Page.';
+      setInfo(msg);
+      services.speech.speak(msg);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const readCroppedSnipHere = async () => {
+    if (!canvasRef.current || !hasSnip) return;
+    try {
+      const png = await cropCanvasPng(canvasRef.current, region);
+      await runOcrInExtension(png);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const sendCroppedSnipToMain = async () => {
+    if (!canvasRef.current || !hasSnip) return;
+    try {
+      const png = await cropCanvasPng(canvasRef.current, region);
+      const imageDataUrl = await blobToDataUrl(png);
+      await sendToMainWorkspace({
+        openTool: 'ocr',
+        imageDataUrl,
+        runOcr: true,
+        sourceTitle: snipTitle || state?.pageTitle || 'browser PDF / tab',
+      });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const onTextareaPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const item = Array.from(e.clipboardData.items).find((i) => i.kind === 'file' && IMAGE_TYPES.includes(i.type));
+    const file = item?.getAsFile();
+    if (!file) return;
+    e.preventDefault();
+    void blobToDataUrl(file).then(async (url) => {
+      await drawDataUrlToSnip(url, 'pasted screenshot');
+      await runOcrInExtension(file);
+    });
+  };
+
+  const point = (e: React.PointerEvent) => {
+    const r = stageRef.current!.getBoundingClientRect();
+    return { x: clamp01((e.clientX - r.left) / r.width), y: clamp01((e.clientY - r.top) / r.height) };
+  };
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (!hasSnip || e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = point(e);
+    setRegion({ left: drag.current.x, top: drag.current.y, width: 0, height: 0 });
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (!drag.current) return;
+    const p = point(e);
+    const s = drag.current;
+    setRegion({ left: Math.min(s.x, p.x), top: Math.min(s.y, p.y), width: Math.abs(p.x - s.x), height: Math.abs(p.y - s.y) });
+  };
+  const onPointerUp = () => {
+    if (!drag.current) return;
+    drag.current = null;
+    setRegion((r) => (r.width < 0.01 || r.height < 0.01 ? WHOLE : r));
+  };
 
   const starting = choosing || profile === null;
-  const where = state?.copied ? 'The formula you copied' : state && state.count > 0 ? `Equation ${state.index + 1} of ${state.count}${state.pageTitle ? ` on ${state.pageTitle}` : ''}` : '';
+  const where = state?.copied
+    ? 'The formula you copied'
+    : state && state.count > 0
+      ? `Equation ${state.index + 1} of ${state.count}${state.pageTitle ? ` on ${state.pageTitle}` : ''}`
+      : '';
 
   if (!ready) return null;
 
@@ -154,9 +386,25 @@ function Panel({ services }: { services: CoreServices }) {
         </h1>
         <div className="header-actions">
           {!starting && (
-            <button type="button" className="ss-button secondary" onClick={() => setChoosing(true)}>
-              Change mode
-            </button>
+            <>
+              <button
+                type="button"
+                className="ss-button"
+                onClick={() =>
+                  void sendToMainWorkspace({
+                    openTool: customText.trim() ? 'paste' : 'ocr',
+                    text: customText.trim() || undefined,
+                    autoExplore: !!customText.trim(),
+                    sourceTitle: state?.pageTitle || snipTitle || undefined,
+                  })
+                }
+              >
+                Open Main Page
+              </button>
+              <button type="button" className="ss-button secondary" onClick={() => setChoosing(true)}>
+                Change mode
+              </button>
+            </>
           )}
           <button type="button" className="ss-button secondary" onClick={() => setSettingsOpen(true)}>
             Settings
@@ -170,18 +418,125 @@ function Panel({ services }: { services: CoreServices }) {
       </header>
       <main className="app-main">
         {starting && <StartPage services={services} onDone={() => setChoosing(false)} autoFocus={choosing} />}
-        {state && state.count === 0 && !state.equation && (
+
+        {!starting && (
+          <section className="ext-workspace-box" aria-labelledby={`${id}-box-h`}>
+            <h2 id={`${id}-box-h`}>Type, paste, or snip from open PDF / tab</h2>
+            <div className="input-actions">
+              <button type="button" className="ss-button" disabled={busy || ocrBusy} onClick={() => void snipCurrentTab()}>
+                Snip from this PDF / tab (OCR)
+              </button>
+              <button
+                type="button"
+                className="ss-button secondary"
+                disabled={busy || ocrBusy}
+                onClick={() => void sendToMainWorkspace({ openTool: 'ocr', sourceTitle: state?.pageTitle || undefined })}
+              >
+                Open Main OCR &amp; PDF Studio
+              </button>
+            </div>
+
+            <div hidden={!hasSnip}>
+              <p className="ss-hint">Drag a box over the equation in {snipTitle || 'this snapshot'}:</p>
+              <div className="ext-snip-wrap">
+                <div
+                  ref={stageRef}
+                  className="pdf-stage"
+                  onPointerDown={onPointerDown}
+                  onPointerMove={onPointerMove}
+                  onPointerUp={onPointerUp}
+                  aria-hidden="true"
+                >
+                  <canvas ref={canvasRef} />
+                  <div
+                    className="pdf-region"
+                    style={{
+                      left: `${region.left * 100}%`,
+                      top: `${region.top * 100}%`,
+                      width: `${region.width * 100}%`,
+                      height: `${region.height * 100}%`,
+                    }}
+                  />
+                </div>
+              </div>
+              <div className="input-actions">
+                <button type="button" className="ss-button" disabled={ocrBusy || busy} onClick={() => void readCroppedSnipHere()}>
+                  {ocrBusy ? 'Reading OCR…' : 'Read snip here (OCR)'}
+                </button>
+                <button
+                  type="button"
+                  className="ss-button secondary"
+                  disabled={ocrBusy || busy}
+                  onClick={() => void sendCroppedSnipToMain()}
+                >
+                  Send snip to Main Page with OCR
+                </button>
+              </div>
+            </div>
+
+            <label htmlFor={`${id}-text`} className="input-label">
+              Type formula / STEM content (or Ctrl+V an equation screenshot)
+            </label>
+            <textarea
+              id={`${id}-text`}
+              rows={3}
+              value={customText}
+              onChange={(e) => setCustomText(e.target.value)}
+              onPaste={onTextareaPaste}
+              spellCheck={false}
+              placeholder="Type e.g. x^2 + 3x = 5 or \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}, paste CSV/SPICE/DOT, or Ctrl+V an image…"
+            />
+            <div className="input-actions">
+              <button
+                type="button"
+                className="ss-button"
+                disabled={busy || ocrBusy || !customText.trim()}
+                onClick={() => void parseEquationHere(customText, true)}
+              >
+                Explore here
+              </button>
+              <button
+                type="button"
+                className="ss-button secondary"
+                disabled={busy || ocrBusy || !customText.trim()}
+                onClick={() =>
+                  void sendToMainWorkspace({
+                    openTool: 'paste',
+                    text: customText,
+                    autoExplore: true,
+                    sourceTitle: state?.pageTitle || snipTitle || 'extension',
+                  })
+                }
+              >
+                Work on Main Page
+              </button>
+            </div>
+          </section>
+        )}
+
+        {!starting && state && state.count === 0 && !state.equation && !hasSnip && (
           <div className="app-info">
-            I found no equations on this page. STEMSense reads MathML and the LaTeX kept by MathJax, KaTeX and Wikipedia. You can also
-            copy a formula, like x^2 + 3x = 5, and I will explain it.
+            I found no equations on this page. STEMSense reads MathML and the LaTeX kept by MathJax, KaTeX and Wikipedia. You can
+            copy a formula like x^2 + 3x = 5, press <strong>Snip from this PDF / tab (OCR)</strong> above, or type directly in the box.
           </div>
         )}
-        {state && state.count > 0 && (
+
+        {!starting && state && state.count > 0 && (
           <div className="input-actions" role="group" aria-label="Equations on the page">
-            <button type="button" className="ss-button secondary" disabled={busy} onClick={() => void request({ type: 'stemsense:step', delta: -1 })}>
+            <button
+              type="button"
+              className="ss-button secondary"
+              disabled={busy}
+              onClick={() => void request({ type: 'stemsense:step', delta: -1 })}
+            >
               Previous equation
             </button>
-            <button type="button" className="ss-button secondary" disabled={busy} onClick={() => void request({ type: 'stemsense:step', delta: 1 })}>
+            <button
+              type="button"
+              className="ss-button secondary"
+              disabled={busy}
+              onClick={() => void request({ type: 'stemsense:step', delta: 1 })}
+            >
               Next equation
             </button>
             {state.list && state.list.length > 1 && (
@@ -198,12 +553,18 @@ function Panel({ services }: { services: CoreServices }) {
             )}
           </div>
         )}
+
         {error && <div className="app-error">{error}</div>}
+        {info && <div className="app-info">{info}</div>}
         {!state && <p className="ss-hint">Looking for equations on this page…</p>}
+
         {loaded && !starting && (
           <section className="explore-section" aria-labelledby="explore-h">
             <h2 id="explore-h">{where || loaded.tree.label}</h2>
-            <p className="ss-hint">Copy a formula to explain it, or press M for the equation at the cursor. Alt+Shift+period and comma move to the next and previous one.</p>
+            <p className="ss-hint">
+              Copy a formula to explain it, or press M for the equation at the cursor. Alt+Shift+period and comma move to the next and
+              previous one.
+            </p>
             {simple ? (
               <StepExplorer key={loaded.key} tree={loaded.tree} module={equationModule} services={services} autoFocus warnings={loaded.warnings} />
             ) : (
