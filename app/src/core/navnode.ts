@@ -122,6 +122,11 @@ export function walk(
   rec(root, null, 0);
 }
 
+/** The page's own words that a meaning was taken from, if it was (see equation/context.ts). */
+export function pageQuote(n: NavNode): string | undefined {
+  return (n.meta?.fromPage as { quote?: string } | undefined)?.quote;
+}
+
 export function findById(root: NavNode, id: string): NavNode | null {
   let found: NavNode | null = null;
   walk(root, (n) => {

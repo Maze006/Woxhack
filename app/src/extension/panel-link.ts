@@ -8,7 +8,7 @@
 import type { Copied } from './copied';
 
 /** From the page to the panel. `count` is the number of equations on the page. */
-export type PageMessage = { type: 'explore' } | { type: 'copied'; copied: Copied; count: number };
+export type PageMessage = { type: 'explore' } | { type: 'copied'; copied: Copied; count: number; nearby?: string };
 
 export const PANEL_PORT = 'stemsense:panel-open';
 

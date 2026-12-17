@@ -10,17 +10,20 @@ import '@fontsource/atkinson-hyperlegible/700.css';
 import '../ui/base.css';
 import '../ui/app.css';
 import { useApplyAppearance } from '../core/appearance';
+import { AiGuess } from '../core/components/AiGuess';
 import { HelpDialog } from '../core/components/HelpDialog';
 import { SettingsPanel } from '../core/components/SettingsPanel';
 import { StartPage } from '../core/components/StartPage';
+import { listJoin } from '../core/format';
 import { ParseError } from '../core/module';
 import type { NavNode } from '../core/navnode';
 import { Explorer } from '../core/navigator/Explorer';
 import { StepExplorer } from '../core/navigator/StepExplorer';
 import { createCoreServices, type CoreServices } from '../core/services';
 import { useSettings } from '../core/settings';
-import equationModule, { setSreBasePath } from '../modules/equation';
+import equationModule, { isKnownEquation, setSreBasePath } from '../modules/equation';
 import { STATE_KEY, type EquationReply, type EquationRequest, type PanelState } from './messages';
+import { addDefinitions } from '../modules/equation/context';
 import { looksLikeFormula } from '../modules/equation/plain';
 import { followActiveTab, isQuickKey } from './panel-link';
 import { chromeBackend, onStoredSettingsChange } from './settings-sync';
@@ -67,14 +70,14 @@ function Panel({ services }: { services: CoreServices }) {
   // (from a PDF, say), explains it.
   useEffect(() => {
     const explore = (tabId?: number) => void request({ type: 'stemsense:current' }, tabId);
-    const explain = (text: string, count: number, tabId: number) =>
+    const explain = (text: string, count: number, tabId: number, nearby?: string) =>
       void chrome.storage.session.set({
-        [STATE_KEY]: { index: -1, count, equation: { source: text, format: 'latex' }, pageTitle: '', tabId, at: Date.now(), copied: true } satisfies PanelState,
+        [STATE_KEY]: { index: -1, count, equation: { source: text, format: 'latex' }, pageTitle: '', tabId, at: Date.now(), copied: true, nearby } satisfies PanelState,
       });
     const stop = followActiveTab((m, tabId) => {
       if (m.type === 'explore') explore(tabId);
       else if (m.copied.type === 'equation') void request({ type: 'stemsense:goto', index: m.copied.index }, tabId);
-      else explain(m.copied.text, m.count, tabId);
+      else explain(m.copied.text, m.count, tabId, m.nearby);
     });
     const onPaste = (e: ClipboardEvent) => {
       const text = e.clipboardData?.getData('text/plain').trim() ?? '';
@@ -126,7 +129,13 @@ function Panel({ services }: { services: CoreServices }) {
     setError(null);
     equationModule
       .parse({ text: eq.source, options: { mathStyle: services.settings.get().mathStyle, plainText: state.copied } })
-      .then((r) => live && setLoaded({ tree: r.tree, warnings: r.warnings, key: state.at }))
+      .then((r) => {
+        if (!live) return;
+        const { tree, found } = addDefinitions(r.tree, state.nearby ?? '');
+        const letters = listJoin(found.map((d) => d.symbol));
+        const note = found.length > 0 ? [`This page says what ${letters} ${found.length > 1 ? 'mean' : 'means'}. Look under Variables.`] : [];
+        setLoaded({ tree, warnings: [...r.warnings, ...note], key: state.at });
+      })
       .catch((e: unknown) => {
         if (!live) return;
         const msg = e instanceof ParseError ? `This equation could not be read: ${e.message}` : `Something went wrong: ${(e as Error).message}`;
@@ -217,6 +226,9 @@ function Panel({ services }: { services: CoreServices }) {
                 warnings={loaded.warnings}
                 onHelp={() => setHelpOpen(true)}
               />
+            )}
+            {!isKnownEquation(loaded.tree) && (
+              <AiGuess services={services} formula={String(loaded.tree.meta?.latex ?? loaded.tree.speech.normal)} spoken={loaded.tree.speech.normal} nearby={state?.nearby} />
             )}
           </section>
         )}

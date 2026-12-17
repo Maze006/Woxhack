@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef } from 'react';
 import type { AppContext, StemModule } from '../module';
-import type { NavLink, NavNode, Verbosity } from '../navnode';
+import { pageQuote, type NavLink, type NavNode, type Verbosity } from '../navnode';
 import type { CoreServices } from '../services';
 import { useSettings } from '../settings';
 import { getAudioContext } from '../audio';
@@ -450,6 +450,11 @@ function DetailPanel({ node: n, nd, prefix }: { node: NavNode; nd: boolean; pref
       {nd && summary}
       <p className="detail-speech">{n.speech.verbose}</p>
       {!nd && summary}
+      {typeof pageQuote(n) === 'string' && (
+        <p className="from-page">
+          <strong>From this page:</strong> “{pageQuote(n)}”
+        </p>
+      )}
     </section>
   );
 }

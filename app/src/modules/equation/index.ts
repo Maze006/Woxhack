@@ -3,6 +3,7 @@
  * Kept light: MathJax and the Speech Rule Engine load on the first parse (pipeline.ts).
  */
 import { ParseError, type ModuleInput, type ModuleResult, type StemModule } from '../../core/module';
+import type { NavNode } from '../../core/navnode';
 import { detectScore } from './extract';
 import { isPlainMath, PlainMathError, plainToLatex } from './plain';
 import { samples } from './samples';
@@ -10,6 +11,11 @@ import { brailleAction, glossaryAction } from './actions';
 import { EquationView } from './EquationView';
 
 export { setSreBasePath, getSreBasePath } from './config';
+
+/** Whether the rules could name it. If not, the app may offer a clearly labelled AI guess. */
+export function isKnownEquation(tree: NavNode): boolean {
+  return tree.kind === 'equation' && tree.label !== 'Equation';
+}
 
 async function parse(input: ModuleInput): Promise<ModuleResult> {
   const { parseEquationInput } = await import('./pipeline');

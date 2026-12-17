@@ -612,3 +612,10 @@
 .one-at-a-time .circuit-svg:has(.circuit-hl) :is(.node, .edge):not(.circuit-hl) {
   opacity: 0.22;
 }
+
+/* Meanings taken from the page itself always show where they came from. */
+.from-page {
+  border-left: 4px solid var(--ss-v2);
+  padding-left: 0.9rem;
+  max-width: 38em;
+}

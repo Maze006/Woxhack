@@ -37,7 +37,7 @@ describe('steps', () => {
     expect(shortText(tree)).toBe('It keeps 3.5 volts. It is slow.');
   });
   it('never changes the case of a name', () => {
-    for (const t of ['q1 is a state', 'x']) expect(shortText(node({ id: 'n', kind: 'k', label: 'L', speech: t }))).toBe(t);
+    for (const t of ['q1 is a state', 'x', 'phi, appears 1 time', 'nu is the viscosity']) expect(shortText(node({ id: 'n', kind: 'k', label: 'L', speech: t }))).toBe(t);
   });
   it('says what a part is before what it means, when that is short', () => {
     const sum = { id: 'n', kind: 'sum', label: 'Numerator', summary: 'Terms added or subtracted.' };

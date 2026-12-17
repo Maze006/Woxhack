@@ -43,6 +43,7 @@ export function framesTo(tree: NavNode, id: string): Frame[] {
   }));
 }
 
+const GREEK_NAME = /^(?:alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lamb?da|mu|nu|xi|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega)\b/;
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 /** A reading this long, or one with a colon (a list of facts), is not an easy first sentence. */
@@ -58,8 +59,8 @@ export function shortText(n: NavNode, max = 2): string {
   // The title is already on screen, so a first sentence that only repeats it is dropped.
   if (sentences.length > 1 && norm(sentences[0]) === norm(n.label)) sentences.shift();
   const text = sentences.slice(0, max).join(' ');
-  // Only real words get a capital: "q1" and "x" are names, and their case has meaning.
-  return /^[a-z]{2,}\b/.test(text) ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+  // Only real words get a capital: "q1", "x" and "phi, …" are names, and their case has meaning.
+  return /^[a-z]{2,}\b(?!,)/.test(text) && !GREEK_NAME.test(text) ? text.charAt(0).toUpperCase() + text.slice(1) : text;
 }
 
 /** Whether the full reading says anything the short text does not. */

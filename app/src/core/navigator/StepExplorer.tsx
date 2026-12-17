@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { AppContext, StemModule } from '../module';
-import { findById, type NavNode } from '../navnode';
+import { findById, pageQuote, type NavNode } from '../navnode';
 import type { CoreServices } from '../services';
 import { useSettings } from '../settings';
 import { getAudioContext } from '../audio';
@@ -156,6 +156,12 @@ export function StepExplorer({ tree, module, services, autoFocus = false, warnin
             text
           )}
         </p>
+
+        {typeof pageQuote(part) === 'string' && (
+          <p className="from-page">
+            <strong>From this page:</strong> “{pageQuote(part)}”
+          </p>
+        )}
 
         <div className="steps-tools">
           {voiceOn && (

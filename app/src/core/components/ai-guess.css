@@ -1,0 +1,42 @@
+/* Dashed and set apart, so a guess never looks like the rule-based explanation. */
+.ai-guess {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+  margin-top: 1rem;
+}
+.ai-guess p {
+  margin: 0;
+  max-width: 38em;
+}
+.ai-guess-about {
+  color: var(--ss-muted);
+  font-size: 0.95em;
+}
+.ai-guess-status progress {
+  width: min(20rem, 100%);
+  accent-color: var(--ss-accent);
+}
+.ai-guess-error {
+  background: var(--ss-warn-bg);
+  color: var(--ss-warn-fg);
+  border: 2px solid currentColor;
+  border-radius: var(--ss-radius);
+  padding: 0.5rem 0.8rem;
+}
+.ai-guess-box {
+  display: grid;
+  gap: 0.5rem;
+  padding: 1rem 1.2rem;
+  border: 3px dashed var(--ss-focus);
+  border-radius: var(--ss-radius);
+  background: var(--ss-bg);
+  color: var(--ss-fg);
+}
+.ai-guess-box h4 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.ai-guess-answer {
+  font-size: 1.15em;
+}

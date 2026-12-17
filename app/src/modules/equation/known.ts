@@ -10,7 +10,7 @@
  *     It works for MathML input too.
  */
 import { KNOWN_EQUATIONS, type KnownEquation, type KnownPart } from './known-equations';
-import { normSymbol, realChildren, variableKey, type SemNode } from './semantic';
+import { isMisreadProduct, normSymbol, realChildren, variableKey, type SemNode } from './semantic';
 
 // ---------------------------------------------------------------------------
 // 1. Textual normal form
@@ -152,16 +152,40 @@ function addTerms(n: SemNode, neg: boolean, out: Signed[]): void {
   out.push({ key: canonicalKey(n), neg });
 }
 
-function mulFactors(n: SemNode, out: string[]): void {
+/**
+ * Factors above and below the line, so a·(b/c), (a·b)/c and (1/c)·a·b compare equal.
+ * Everything that is not a product or fraction goes above as one factor.
+ */
+function ratio(n: SemNode, above: string[], below: string[]): void {
   const ch = realChildren(n);
-  if (n.type === 'infixop' && (n.role === 'implicit' || n.role === 'multiplication')) {
-    const ops = n.content.map((c) => normOp(c.text));
-    if (ops.every((o) => COMMUTATIVE_MUL.has(o))) {
-      for (const c of ch) mulFactors(c, out);
+  if (!variableKey(n)) {
+    if (n.type === 'fraction' && ch.length === 2) {
+      ratio(ch[0], above, below);
+      ratio(ch[1], below, above);
+      return;
+    }
+    if (n.type === 'fenced' && ch.length === 1 && isGrouping(n)) return ratio(ch[0], above, below);
+    if (isMisreadProduct(n)) {
+      for (const c of ch) ratio(c, above, below);
+      return;
+    }
+    if (n.type === 'infixop' && (n.role === 'implicit' || n.role === 'multiplication') && n.content.every((c) => COMMUTATIVE_MUL.has(normOp(c.text)))) {
+      for (const c of ch) ratio(c, above, below);
       return;
     }
   }
-  out.push(canonicalKey(n));
+  above.push(canonicalKey(n));
+}
+
+function productKey(n: SemNode): string {
+  const above: string[] = [];
+  const below: string[] = [];
+  ratio(n, above, below);
+  const mul = (f: string[]) => {
+    const g = f.filter((k) => k !== 'n:1').sort();
+    return g.length === 0 ? 'n:1' : g.length === 1 ? g[0] : `mul(${g.join(',')})`;
+  };
+  return below.length === 0 ? mul(above) : `frac(${mul(above)},${mul(below)})`;
 }
 
 function isGrouping(n: SemNode): boolean {
@@ -174,6 +198,7 @@ export function canonicalKey(n: SemNode): string {
   const v = variableKey(n);
   if (v) return `v:${v}`;
   const ch = realChildren(n);
+  if (isMisreadProduct(n)) return productKey(n);
   const keys = () => ch.map(canonicalKey);
   const ops = () => n.content.map((c) => normOp(c.text)).join('');
   switch (n.type) {
@@ -192,6 +217,8 @@ export function canonicalKey(n: SemNode): string {
       return `o:${normOp(n.text)}`;
     case 'empty':
       return '';
+    case 'fraction':
+      return ch.length === 2 ? productKey(n) : `fraction(${keys().join(',')})`;
     case 'fenced':
       if (ch.length === 1 && isGrouping(n)) return canonicalKey(ch[0]);
       return `fenced[${ops()}](${keys().join(',')})`;
@@ -206,9 +233,7 @@ export function canonicalKey(n: SemNode): string {
         return `sum(${terms.map((t) => (t.neg ? `neg(${t.key})` : t.key)).sort().join(',')})`;
       }
       if ((n.role === 'implicit' || n.role === 'multiplication') && o.every((x) => COMMUTATIVE_MUL.has(x))) {
-        const f: string[] = [];
-        for (const c of ch) mulFactors(c, f);
-        return `mul(${f.sort().join(',')})`;
+        return productKey(n);
       }
       return `op[${ops()}](${keys().join(',')})`;
     }

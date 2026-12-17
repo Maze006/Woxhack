@@ -125,6 +125,16 @@ export function operatorTexts(n: SemNode): string[] {
   return n.content.filter((c) => c.type === 'operator' || c.type === 'relation' || c.type === 'largeop' || c.type === 'identifier').map((c) => c.text);
 }
 
+/**
+ * SRE reads "G m" as the function G applied to m. Without brackets around the second part it is
+ * a product: people write f(x), not f x.
+ */
+export function isMisreadProduct(n: SemNode): boolean {
+  const ch = realChildren(n);
+  const named = (x: SemNode): boolean => x.role === 'simple function' || (x.type === 'subscript' && !!x.children[0] && named(x.children[0]));
+  return n.type === 'appl' && ch.length === 2 && named(ch[0]) && ch[1].type !== 'fenced';
+}
+
 // ---------------------------------------------------------------------------
 // Variables
 // ---------------------------------------------------------------------------

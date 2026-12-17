@@ -26,11 +26,14 @@ const HALVES: Record<string, string> = { '½': '\\frac{1}{2}', '⅓': '\\frac{1}
 const OPERATORS: Array<[string, string]> = [
   ['+/-', '\\pm'], ['<=>', '\\iff'], ['=>', '\\implies'], ['->', '\\to'], ['+-', '\\pm'], ['<=', '\\le'], ['>=', '\\ge'], ['!=', '\\ne'], ['~=', '\\approx'],
   ['±', '\\pm'], ['∓', '\\mp'], ['≤', '\\le'], ['≥', '\\ge'], ['≠', '\\ne'], ['≈', '\\approx'], ['≡', '\\equiv'], ['∝', '\\propto'], ['→', '\\to'], ['⇒', '\\implies'], ['⇔', '\\iff'],
+  ['∪', '\\cup'], ['∩', '\\cap'], ['⊂', '\\subset'], ['⊆', '\\subseteq'], ['⊕', '\\oplus'], ['⊗', '\\otimes'], ['∧', '\\land'], ['∨', '\\lor'], ['∉', '\\notin'], ['∖', '\\setminus'],
+  ['⟂', '\\perp'], ['⊥', '\\perp'], ['∥', '\\parallel'], ['∴', '\\therefore'],
   ['×', '\\times'], ['·', '\\cdot'], ['⋅', '\\cdot'], ['∙', '\\cdot'], ['*', '\\cdot'], ['÷', '\\div'], ['∈', '\\in'],
   ['−', '-'], ['–', '-'], ['+', '+'], ['-', '-'], ['=', '='], ['<', '<'], ['>', '>'], [',', ','], [':', ':'], [';', ';'], ['|', '|'],
 ];
 /** Symbols that are factors themselves. */
-const SYMBOLS: Record<string, string> = { '∞': '\\infty', '∫': '\\int', '∑': '\\sum', '∏': '\\prod', '∂': '\\partial', '∇': '\\nabla', '…': '\\dots', ℏ: '\\hbar', ħ: '\\hbar' };
+const SYMBOLS: Record<string, string> = { '∞': '\\infty', '∫': '\\int', '∑': '\\sum', '∏': '\\prod', '∂': '\\partial', '∇': '\\nabla', '…': '\\dots', ℏ: '\\hbar', ħ: '\\hbar', '∀': '\\forall', '∃': '\\exists', '¬': '\\neg', '∅': '\\emptyset', '∠': '\\angle', ℝ: '\\mathbb{R}', ℕ: '\\mathbb{N}', ℤ: '\\mathbb{Z}', ℚ: '\\mathbb{Q}', ℂ: '\\mathbb{C}' };
+const PRODUCTS = new Set(['\\cdot', '\\times']);
 const PAIRS: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
 
 export class PlainMathError extends Error {}
@@ -48,14 +51,16 @@ interface Factor {
   tex: string;
   /** The inside, when the factor is just one bracketed group: "(a+b)/2" needs no brackets. */
   inner?: string;
-  /** Big operators and functions don't take part in a typed "a/b". */
-  kind: 'plain' | 'group' | 'prefix';
+  /** 'prefix': big operators and functions, not part of a typed "a/b". 'times': a product sign. */
+  kind: 'plain' | 'group' | 'prefix' | 'times' | 'fraction';
 }
 
 class Reader {
   private s: string;
   private i = 0;
   readonly notes = new Set<string>();
+  /** Letters written right before digits: "m1". */
+  readonly indexed = new Set<string>();
 
   constructor(s: string) {
     this.s = s;
@@ -94,13 +99,20 @@ class Reader {
       if (c === undefined || c === end || c === ')' || c === ']' || c === '}') break;
       if ((c === '/' || c === '∕' || c === '⁄') && run.length > 0) {
         this.i++;
-        const from = run.findLastIndex((f) => f.kind === 'prefix') + 1;
+        // "a*b/c" is (a*b)/c; after an earlier fraction or a function, only what follows it counts.
+        let from = run.findLastIndex((f) => f.kind === 'prefix' || f.kind === 'fraction') + 1;
+        if (from === run.length && run[from - 1].kind === 'fraction') from--;
+        if (run[from]?.kind === 'times') from++;
         const top = run.splice(from);
         if (top.length === 0) throw new PlainMathError('a division has nothing above it');
-        run.push({ tex: `\\frac{${this.join(top)}}{${this.denominator()}}`, kind: 'plain' });
+        run.push({ tex: `\\frac{${this.join(top)}}{${this.denominator()}}`, kind: 'fraction' });
         continue;
       }
       const op = this.operator();
+      if (op && PRODUCTS.has(op) && run.length > 0) {
+        run.push({ tex: op, kind: 'times' });
+        continue;
+      }
       if (op) {
         flush();
         out.push(op);
@@ -123,8 +135,17 @@ class Reader {
     const fs = this.factors();
     // "1/2x" is written for 1 over 2x far more often than for half of x, but it can be either.
     let grew = fs.length > 1;
-    while (fs[fs.length - 1].kind === 'plain' && /[\p{L}\d√(]/u.test(this.s[this.i] ?? '')) {
-      if (this.s[this.i] === '(') break;
+    while ((fs[fs.length - 1].kind === 'plain' || fs[fs.length - 1].kind === 'prefix') && /[\p{L}\d√(]/u.test(this.s[this.i] ?? '')) {
+      if (this.s[this.i] === '(') {
+        // "P(B)" and "2a(x)" belong together; in "1/2(x+1)" the bracket is usually multiplied.
+        if (/\d/.test(this.s[this.i - 1])) {
+          this.notes.add(`I read only "${this.s.slice(start, this.i)}" as the bottom of the fraction. If the bracket after it belongs there too, put brackets around both.`);
+          break;
+        }
+        grew ||= fs.length > 1;
+        fs.push(...this.factors());
+        continue;
+      }
       fs.push(...this.factors());
       grew = true;
     }
@@ -169,12 +190,16 @@ class Reader {
       out = [{ tex: HALVES[c], kind: 'plain' }];
     } else if (SYMBOLS[c]) {
       this.i++;
-      out = [{ tex: SYMBOLS[c], kind: /[∫∑∏∂∇]/.test(c) ? 'prefix' : 'plain' }];
+      out = [{ tex: SYMBOLS[c], kind: /[∫∑∏∂∇∀∃¬]/.test(c) ? 'prefix' : 'plain' }];
     } else if (GREEK_CHARS[c]) {
       this.i++;
       out = [{ tex: `\\${GREEK_CHARS[c]}`, kind: 'plain' }];
     } else if (/[A-Za-z]/.test(c)) {
       out = this.word();
+    } else if (/\p{Sm}|\p{L}/u.test(c)) {
+      // Any other maths sign or letter: MathJax and the speech rules know its Unicode name.
+      this.i++;
+      out = [{ tex: c, kind: 'plain' }];
     } else throw new PlainMathError(`I do not know the symbol ${c}`);
     return withScripts ? this.scripts(out) : out;
   }
@@ -193,16 +218,48 @@ class Reader {
     const next = /^\s*\(/.test(this.s.slice(this.i));
     if ((low === 'sqrt' || low === 'cbrt') && next) return [{ tex: this.root(low === 'cbrt'), kind: 'plain' }];
     if (low === 'infinity' || low === 'inf') return [{ tex: '\\infty', kind: 'plain' }];
-    if (GREEK.includes(w)) return [{ tex: `\\${w}`, kind: 'plain' }];
+    if (GREEK.includes(w)) {
+      const d = /^\d+/.exec(this.s.slice(this.i))?.[0] ?? '';
+      this.i += d.length;
+      if (d) this.indexed.add(w + d);
+      return [{ tex: `\\${w}${d && `_{${d}}`}`, kind: 'plain' }];
+    }
+    const index = () => {
+      const d = /^\d+(?![.\d])/.exec(this.s.slice(this.i))?.[0] ?? '';
+      this.i += d.length;
+      return d;
+    };
     if (low === 'sum' || low === 'int' || low === 'prod') return [{ tex: `\\${low}`, kind: 'prefix' }];
     const fn = FUNCTIONS.find((f) => low === f || (low.startsWith(f) && low.length === f.length + 1));
     if (fn) {
       const rest = w.slice(fn.length);
+      const base = fn === 'log' && !rest ? index() : '';
+      if (!rest && this.s[this.i] === '(') {
+        // "sin(x)^2" is the square of the sine, not the sine of x squared.
+        const g = this.group();
+        const arg: Factor = { tex: `\\left( ${g.inner} \\right)`, kind: 'plain' };
+        let power = '';
+        if (this.s[this.i] === '^') {
+          this.i++;
+          power = this.script(true);
+        } else if (SUP[this.s[this.i]]) power = this.run(SUP);
+        // A power of minus 1 on the name itself would mean the inverse function.
+        if (power.startsWith('-')) return [{ tex: `\\left( \\${fn}${base && `_{${base}}`} ${arg.tex} \\right)^{${power}}`, kind: 'plain' }];
+        return [{ tex: `\\${fn}${base && `_{${base}}`}${power && `^{${power}}`}`, kind: 'prefix' }, arg];
+      }
+      if (base) return [{ tex: `\\${fn}_{${base}}`, kind: 'prefix' }];
       return [{ tex: `\\${fn}`, kind: 'prefix' }, ...(rest ? [{ tex: rest, kind: 'plain' as const }] : [])];
     }
     // Up to three letters are variables side by side; longer ones are words ("speed", "mass").
     if (w.length > 3) return [{ tex: `\\text{${w}}`, kind: 'plain' }];
-    return [...w].map((l) => ({ tex: l, kind: 'plain' as const }));
+    const letters = [...w].map((l) => ({ tex: l, kind: 'plain' as const }));
+    const d = index();
+    if (d) {
+      const l = letters[letters.length - 1];
+      this.indexed.add(l.tex + d);
+      l.tex += `_{${d}}`;
+    }
+    return letters;
   }
 
   /** Powers, indices, primes, factorials and units of angle after a factor. */
@@ -277,12 +334,15 @@ export function isPlainMath(text: string): boolean {
 export function plainToLatex(text: string): PlainResult {
   const lines = text.split(/\r?\n/).map(tidy).filter(Boolean);
   const notes = new Set<string>();
+  const indexed = new Set<string>();
   const tex = lines.map((l) => {
     const r = new Reader(l.replace(/(?<=[^.])\.$/, ''));
     const out = r.all();
     r.notes.forEach((n) => notes.add(n));
+    r.indexed.forEach((n) => indexed.add(n));
     return out;
   });
+  if (indexed.size > 0) notes.add(`I read ${[...indexed].slice(0, 3).join(', ')} as ${indexed.size > 1 ? 'letters with index numbers' : 'a letter with an index number'}. If a power was meant, type ^ before the number.`);
   return { latex: tex.length > 1 ? `\\begin{align*}${tex.join(' \\\\ ')}\\end{align*}` : (tex[0] ?? ''), notes: [...notes] };
 }
 
@@ -307,7 +367,7 @@ export function looksLikeFormula(raw: string): boolean {
   const tokens = t.match(/[A-Za-z]+|\d+(\.\d+)?|[^\sA-Za-z\d]/g) ?? [];
   if (known.length > 4 || known.length * 3 > tokens.length * 2) return false;
   const hasValue = /[\p{L}\d]/u.test(t);
-  const strong = /[=<>≤≥≠≈^√∛∫∑∏±²³⁴-⁹⁰¹ⁿ₀-₉]|\bsqrt\s*\(|_[A-Za-z\d]/.test(t);
+  const strong = /[=<>≤≥≠≈∀∃∈⊕∪∩^√∛∫∑∏±²³⁴-⁹⁰¹ⁿ₀-₉]|\bsqrt\s*\(|_[A-Za-z\d]/.test(t);
   if (strong) return hasValue && tokens.length >= 2;
   // Without a clear sign, ask for an operator and a one-letter variable: "a/b", not "and/or" or a date.
   return known.length === 0 && /[+*/×÷·]/.test(t) && tokens.length >= 3 && /(^|[^A-Za-z])[A-Za-z]($|[^A-Za-z])/.test(t);

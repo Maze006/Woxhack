@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApplyAppearance } from './core/appearance';
+import { AiGuess } from './core/components/AiGuess';
 import { HelpDialog } from './core/components/HelpDialog';
 import { SettingsPanel } from './core/components/SettingsPanel';
 import { StartPage } from './core/components/StartPage';
@@ -9,6 +10,7 @@ import { Explorer } from './core/navigator/Explorer';
 import { StepExplorer } from './core/navigator/StepExplorer';
 import type { CoreServices } from './core/services';
 import { useSettings } from './core/settings';
+import { isKnownEquation } from './modules/equation';
 import { detectModule, getModule, modules } from './modules/registry';
 import type { AppContext } from './core/module';
 import type { NavController } from './core/navigator/controller';
@@ -271,6 +273,9 @@ export default function App({ services }: { services: CoreServices }) {
           <section id="explore" className="explore-section" aria-label={loaded.tree.label} tabIndex={-1}>
             <StepExplorer key={loaded.key} tree={loaded.tree} module={loaded.module} services={services} autoFocus={autoFocus} warnings={loaded.warnings} />
           </section>
+        )}
+        {!starting && loaded.module?.id === 'equation' && loaded.tree.kind === 'equation' && !isKnownEquation(loaded.tree) && (
+          <AiGuess services={services} formula={String(loaded.tree.meta?.latex ?? loaded.tree.speech.normal)} spoken={loaded.tree.speech.normal} />
         )}
         {!starting && !simple && (
           <section id="explore" ref={sectionRef} className="explore-section" aria-labelledby="explore-h" tabIndex={-1}>

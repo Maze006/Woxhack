@@ -1,7 +1,8 @@
 # STEMSense
 
 Explore STEM content by ear, keyboard and braille: equations, plots, state machines and circuits.
-Everything runs on your own computer. There is no AI model in the reading path and nothing is sent to a server.
+Everything runs on your own computer. Everything it reads is worked out by fixed rules, not AI, and nothing is sent to a server.
+For formulas it cannot name, Chrome's own on-device AI can offer a guess if you ask. It is always labelled as a guess.
 
 ## What's in the repository
 

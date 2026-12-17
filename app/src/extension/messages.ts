@@ -15,6 +15,8 @@ export interface EquationReply {
   /** Short previews of every equation on the page, for the side panel's list. */
   list?: string[];
   pageTitle: string;
+  /** The page's own text around the equation, which often says what its letters mean. */
+  nearby?: string;
 }
 
 /** What the side panel shows; kept in chrome.storage.session so it survives the panel opening. */

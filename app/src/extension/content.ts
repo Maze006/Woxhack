@@ -6,6 +6,7 @@
 import { equationContaining, findEquations, type PageEquation } from './find-math';
 import type { EquationReply, EquationRequest } from './messages';
 import { readCopied } from './copied';
+import { nearbyText } from './nearby-text';
 import { startPanelLink } from './panel-link';
 import { startSiteSync } from './settings-sync';
 
@@ -13,7 +14,10 @@ startSiteSync();
 startPanelLink((e) => {
   const list = findEquations(document);
   const copied = readCopied(e, list);
-  return copied && { type: 'copied', copied, count: list.length };
+  if (!copied) return null;
+  const at = window.getSelection()?.anchorNode;
+  const el = at instanceof Element ? at : at?.parentElement;
+  return { type: 'copied', copied, count: list.length, nearby: copied.type === 'text' && el ? nearbyText(el) : undefined };
 });
 
 let lastContext: Node | null = null;
@@ -77,6 +81,7 @@ function answer(req: EquationRequest): EquationReply {
     equation: { source: eq.source, format: eq.format },
     list: list.map(preview),
     pageTitle: document.title,
+    nearby: nearbyText(eq.element),
   };
 }
 

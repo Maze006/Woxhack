@@ -22,12 +22,18 @@ describe('plain text to LaTeX', () => {
     ['v_max * t', 'v_{\\text{max}} \\cdot t'],
     ['x₁ + x₂ ≤ 10', 'x_{1} + x_{2} \\le 10'],
     ['A = πr²', 'A = \\pi r^{2}'],
-    ['sin(x)^2 + cosx', '\\sin \\left( x \\right)^{2} + \\cos x'],
+    ['sin(x)^2 + cosx', '\\sin^{2} \\left( x \\right) + \\cos x'],
     ['speed = distance / time', '\\text{speed} = \\frac{\\text{distance}}{\\text{time}}'],
     ['𝑎² + 𝑏² = 𝑐²', 'a^{2} + b^{2} = c^{2}'],
     ['n! != 0', 'n! \\ne 0'],
     ['1,000 + 2.5', '1{,}000 + 2.5'],
     ['∫_0^1 x^2 dx', '\\int_{0}^{1} x^{2} d x'],
+    ['P(A)/P(B)', '\\frac{P \\left( A \\right)}{P \\left( B \\right)}'],
+    ['a*b/c*d/e', '\\frac{a \\cdot b}{c} \\cdot \\frac{d}{e}'],
+    ['F = G*m1*m2/r^2', 'F = \\frac{G \\cdot m_{1} \\cdot m_{2}}{r^{2}}'],
+    ['log2(8) = 3', '\\log_{2} \\left( 8 \\right) = 3'],
+    ['∀x ∈ ℝ', '\\forall x \\in \\mathbb{R}'],
+    ['a ⊕ b', 'a \\oplus b'],
     ['x_1^2', 'x_{1}^{2}'],
     ['2^3^2', '2^{3^{2}}'],
     ['x^{10} + y_{1}', 'x^{10} + y_{1}'],
@@ -39,7 +45,9 @@ describe('plain text to LaTeX', () => {
     expect(tex('1/2 x')).toBe('\\frac{1}{2} x');
     expect(tex('e^ix')).toBe('e^{i} x');
     expect(plainToLatex('e^ix').notes).toHaveLength(1);
-    for (const s of ['1/2 x', '(a+b)/(2a)', 'x^2y', 'a/b']) expect(plainToLatex(s).notes, s).toEqual([]);
+    expect(plainToLatex('E = mc2').notes[0]).toContain('c2');
+    expect(plainToLatex('1/2(x+1)').notes).toHaveLength(1);
+    for (const s of ['1/2 x', '(a+b)/(2a)', 'x^2y', 'a/b', 'P(A)/P(B)']) expect(plainToLatex(s).notes, s).toEqual([]);
   });
 
   it('explains what is wrong', () => {

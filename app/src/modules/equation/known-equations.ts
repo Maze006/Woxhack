@@ -516,7 +516,7 @@ export const KNOWN_EQUATIONS: KnownEquation[] = [
   {
     id: 'slope-intercept',
     name: 'Equation of a straight line',
-    meaning: 'A straight line: y goes up by m for every step of 1 in x, and crosses the y axis at b.',
+    meaning: 'A straight line: y goes up by m for every step of 1 in x. The number added at the end is where the line crosses the y axis.',
     patterns: ['y = mx + b', 'y = mx + c'],
     variables: { y: 'the vertical coordinate', m: 'the slope, how steep the line is', x: 'the horizontal coordinate', b: 'the y intercept, where the line crosses the y axis', c: 'the y intercept, where the line crosses the y axis' },
   },

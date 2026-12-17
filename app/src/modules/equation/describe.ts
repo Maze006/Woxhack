@@ -6,7 +6,7 @@
  */
 import { node, type NavNode, type NavLink } from '../../core/navnode';
 import { listJoin, plural } from '../../core/format';
-import { operatorTexts, realChildren, variableKey, walkSem, type SemNode } from './semantic';
+import { isMisreadProduct, operatorTexts, realChildren, variableKey, walkSem, type SemNode } from './semantic';
 import type { KnownPart } from './known-equations';
 
 export type MathStyle = 'clearspeak' | 'mathspeak';
@@ -46,8 +46,17 @@ export function cleanSpeech(s: string): string {
     .replace(/<(?=[a-zA-Z/])/g, ' less than ')
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/^the (?=(\d+|[A-Za-z])(\s|$))/, '');
+    .replace(/^the (?=(\d+|[A-Za-z])(\s|$))/, '')
+    // "normal" is SRE naming an upright font; nobody says "normal infinity".
+    .replace(/\bnormal (?=(infinity|[A-Za-z])\b)/g, '')
+    // SRE takes an element or letter before an index for a function: "H of sub 2".
+    .replace(/ of sub /g, ' sub ')
+    .replace(/\b([A-Z][a-z]? sub \d+) of (?=[A-Z]\b)/g, '$1 ')
+    .replace(/\b(?:the )?(?:lim|limit) (?:over|as) (\w+) (?:right arrow|approaches) /g, 'the limit as $1 approaches ');
 }
+
+/** Functions whose "|" means "given", not "divides". */
+const PROBABILITY = /^(P|Pr|p|E|Var|H|q|f)$/;
 
 function cap(s: string): string {
   return s ? s[0].toUpperCase() + s.slice(1) : s;
@@ -66,14 +75,43 @@ class Ctx {
   readonly d: EqData;
   /** semantic id → NavNode id, for nodes that got their own NavNode. */
   readonly semToNav = new Map<string, string>();
+  /** Letters with an arrow on top, as SRE says them: "a right arrow" is "vector a". */
+  private readonly vectors: RegExp | null;
+  /** Products that SRE says as "G of m". */
+  private readonly products: Array<[SemNode, SemNode]> = [];
   constructor(d: EqData) {
     this.d = d;
+    const bases = new Set<string>();
+    walkSem(d.sem, (n) => {
+      if (isMisreadProduct(n)) this.products.push(realChildren(n) as [SemNode, SemNode]);
+      const [base, mark] = realChildren(n);
+      if (n.type === 'overscore' && mark && /^[→⃗⇀⟶]$/.test(mark.text)) bases.add(cleanSpeech(d.normal.get(base.id) ?? ''));
+    });
+    const names = [...bases].filter((b) => /^[\w ]+$/.test(b));
+    this.vectors = names.length > 0 ? new RegExp(`\\b(${names.join('|')}) right arrow\\b`, 'g') : null;
   }
   normal(n: SemNode): string {
-    return cleanSpeech(this.d.normal.get(n.id) ?? '') || cleanSpeech(n.text) || 'expression';
+    return this.correct(n, this.d.normal) || cleanSpeech(n.text) || 'expression';
   }
   verbose(n: SemNode): string {
-    return cleanSpeech(this.d.verbose.get(n.id) ?? '') || this.normal(n);
+    return this.correct(n, this.d.verbose) || this.normal(n);
+  }
+  /** Vector names, and "P of A divides B" → "P of A given B", in the function itself and in everything inside it. */
+  private correct(n: SemNode, speech: Map<string, string>): string {
+    let s = cleanSpeech(speech.get(n.id) ?? '');
+    for (const [f, x] of this.products) {
+      const [a, b] = [f, x].map((p) => cleanSpeech(speech.get(p.id) ?? ''));
+      // SRE drops a leading "the" here and there, so compare from the first real word.
+      const start = b.replace(/^the /, '').split(' ').slice(0, 3).join(' ');
+      if (a && start) s = s.replace(`${a} of the ${start}`, `${a} times the ${start}`).replace(`${a} of ${start}`, `${a} times ${start}`);
+    }
+    if (this.vectors) s = s.replace(this.vectors, 'vector $1');
+    if (!s.includes(' divides ')) return s;
+    for (let p = n.parent; p; p = p.parent) {
+      const f = p.type === 'appl' ? p.children[0]?.text : undefined;
+      if (f && PROBABILITY.test(f)) return s.replace(/ divides /g, ' given ');
+    }
+    return s.replace(/(?:^|\s)(?:P|Pr|p|E|Var|H|q|f) of (?:(?!close).)*? divides /g, (m) => m.replace(/ divides $/, ' given '));
   }
   braille(n: SemNode): string | undefined {
     const b = this.d.braille.get(n.id);
@@ -214,6 +252,7 @@ function parts(n: SemNode, ctx: Ctx): Part[] {
       return out;
     }
     case 'appl': {
+      if (isMisreadProduct(u)) return numbered('Factor');
       const [f, arg] = ch;
       if (u.role === 'limit function' && f && isLimits(f)) {
         const lp = limitParts(f, ctx, false);
@@ -239,6 +278,7 @@ function parts(n: SemNode, ctx: Ctx): Part[] {
     case 'cases':
     case 'table':
     case 'multiline': {
+      if (u.role === 'binomial' && ch.length === 2) return [{ sem: ch[0], label: 'Choose from' }, { sem: ch[1], label: 'How many are chosen' }];
       const word = u.type === 'vector' ? 'Entry' : u.type === 'cases' ? 'Case' : u.type === 'matrix' ? 'Row' : 'Line';
       return ch.map((c, i) => ({ sem: c, label: `${word} ${i + 1}` }));
     }
@@ -310,6 +350,7 @@ function what(n: SemNode, ctx: Ctx): string {
   }
   const ch = realChildren(n);
   const ops = operatorTexts(n);
+  if (isMisreadProduct(n)) return 'product of 2 factors';
   switch (n.type) {
     case 'number': return `number ${ctx.normal(n)}`;
     case 'identifier': return ctx.normal(n);
@@ -384,7 +425,9 @@ function what(n: SemNode, ctx: Ctx): string {
       const cols = ch[0] ? realChildren(ch[0]).length : 0;
       return n.role === 'determinant' ? `determinant, ${rows} by ${cols}` : `${rows} by ${cols} matrix`;
     }
-    case 'vector': return `vector with ${plural(ch.length, 'entry', 'entries')}`;
+    case 'vector':
+      if (n.role === 'binomial') return 'binomial coefficient';
+      return `vector with ${plural(ch.length, 'entry', 'entries')}`;
     case 'cases': return `cases, ${plural(ch.length, 'case')}`;
     case 'table': case 'multiline': return plural(ch.length, 'line');
     case 'row': return 'row';
@@ -407,9 +450,15 @@ function typeSummary(n: SemNode, ctx: Ctx): string | undefined {
     case 'superscript': return u.role === 'prime' ? 'A derivative, marked with a prime.' : 'A power: the base is multiplied by itself as many times as the exponent says.';
     case 'integral': return `An integral: it adds up tiny pieces of the integrand${limitsPhrase(realChildren(u)[0], ctx)}.`;
     case 'bigop': return `A ${opName(u, ctx)}: the expression is combined for each value of the index${limitsPhrase(realChildren(u)[0], ctx)}.`;
+    case 'vector': {
+      const [from, pick] = realChildren(u);
+      return u.role === 'binomial' && pick ? `The number of ways to choose ${ctx.normal(pick)} things from ${ctx.normal(from)}.` : undefined;
+    }
     case 'matrix': return 'A matrix: numbers arranged in rows and columns.';
     case 'relseq': return relationWord(u) === 'equals' ? 'An equation: both sides have the same value.' : `A relation: the left side ${relationWord(u)} the right side.`;
-    case 'appl': return u.role === 'limit function' ? 'A limit: the value the expression gets closer and closer to.' : 'A function applied to an argument.';
+    case 'appl':
+      if (isMisreadProduct(u)) return 'Factors multiplied together.';
+      return u.role === 'limit function' ? 'A limit: the value the expression gets closer and closer to.' : 'A function applied to an argument.';
     case 'infixop':
       if (u.role === 'addition' || u.role === 'subtraction') return 'Terms added or subtracted.';
       if (u.role === 'implicit' || u.role === 'multiplication') return 'Factors multiplied together.';

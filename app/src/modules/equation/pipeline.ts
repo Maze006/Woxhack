@@ -7,7 +7,7 @@ import { ParseError, type ModuleInput, type ModuleResult } from '../../core/modu
 import { node, type NavNode } from '../../core/navnode';
 import { listJoin } from '../../core/format';
 import { createTexConverter, normalizeMathML, renderSvg, TexInputError, type TexConverter } from './tex';
-import { enrich, semanticOnly, serializeEnriched, STYLES, ensureSre } from './sre';
+import { enrich, semanticOnly, serializeEnriched, STYLES, ensureSre, type SreStyle } from './sre';
 import { buildSemTree, speechById, walkSem } from './semantic';
 import { canonicalKey, findKnown, loadLibrary } from './known';
 import { buildDerivation, buildEquation, type EqData, type KnownInfo, type MathStyle } from './describe';
@@ -66,7 +66,11 @@ async function semanticTrees(converter: TexConverter, latexList: string[]) {
 let eqCounter = 0;
 
 async function toEqData(mathml: string, latex: string | undefined, prefix: string, style: MathStyle): Promise<EqData> {
-  const styles = style === 'mathspeak' ? [STYLES.mathspeakBrief, STYLES.mathspeak, STYLES.nemeth] : [STYLES.clearspeak, STYLES.clearspeakVerbose, STYLES.nemeth];
+  const styles: SreStyle[] = style === 'mathspeak' ? [STYLES.mathspeakBrief, STYLES.mathspeak, STYLES.nemeth] : [STYLES.clearspeak, STYLES.clearspeakVerbose, STYLES.nemeth];
+  // A stack without a fraction bar is "n choose k"; ClearSpeak reads it as a small matrix unless told.
+  if (style === 'clearspeak' && /linethickness="0(?:\.0*)?[a-z]*"/.test(mathml)) {
+    for (const i of [0, 1]) styles[i] = { ...styles[i], style: 'Matrix_Combinatoric' };
+  }
   const [a, b, c] = await enrich(mathml, styles);
   const sem = buildSemTree(a);
   const svgPrefix = `stemeq${++eqCounter}-${prefix}`;
