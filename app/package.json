@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:extension": "vite build --config vite.extension.config.ts && vite build --config vite.extension.config.ts --mode content",
+    "test": "vitest run"
   },
   "dependencies": {
     "@fontsource/atkinson-hyperlegible": "^5.3.1",

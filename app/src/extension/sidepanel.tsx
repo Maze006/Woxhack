@@ -1,0 +1,173 @@
+/// <reference types="chrome" />
+/**
+ * Extension side panel (P8): explores the equation the user picked on the page with the same
+ * navigator, speech and braille as the web app. Locale files come from the extension itself.
+ */
+import { StrictMode, useCallback, useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import '@fontsource/atkinson-hyperlegible/400.css';
+import '@fontsource/atkinson-hyperlegible/700.css';
+import '../ui/base.css';
+import '../ui/app.css';
+import { useApplyAppearance } from '../core/appearance';
+import { HelpDialog } from '../core/components/HelpDialog';
+import { SettingsPanel } from '../core/components/SettingsPanel';
+import { ParseError } from '../core/module';
+import type { NavNode } from '../core/navnode';
+import { Explorer } from '../core/navigator/Explorer';
+import { createCoreServices, type CoreServices } from '../core/services';
+import { localStorageBackend } from '../core/settings';
+import equationModule, { setSreBasePath } from '../modules/equation';
+import { STATE_KEY, type EquationReply, type EquationRequest, type PanelState } from './messages';
+
+setSreBasePath(chrome.runtime.getURL('sre/mathmaps'));
+const services = createCoreServices(localStorageBackend);
+
+interface Loaded {
+  tree: NavNode;
+  warnings: string[];
+  key: number;
+}
+
+async function activeTabId(): Promise<number | undefined> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab?.id;
+}
+
+function Panel({ services }: { services: CoreServices }) {
+  useApplyAppearance(services);
+  const [state, setState] = useState<PanelState | null>(null);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const request = useCallback(async (req: EquationRequest, tabId?: number) => {
+    const id = tabId ?? state?.tabId ?? (await activeTabId());
+    if (id === undefined) return;
+    const reply = (await chrome.runtime.sendMessage({ type: 'stemsense:panel', tabId: id, req })) as EquationReply | null;
+    if (!reply) setState({ index: -1, count: 0, equation: null, pageTitle: '', tabId: id, at: Date.now() });
+  }, [state?.tabId]);
+
+  // The background worker writes the chosen equation to session storage; follow it.
+  useEffect(() => {
+    let first = true;
+    void chrome.storage.session.get(STATE_KEY).then(async (r) => {
+      const s = r[STATE_KEY] as PanelState | undefined;
+      if (s) setState(s);
+      else if (first) {
+        const tab = await activeTabId();
+        if (tab !== undefined) void request({ type: 'stemsense:current' }, tab);
+      }
+      first = false;
+    });
+    const onChange = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'session' && changes[STATE_KEY]?.newValue) setState(changes[STATE_KEY].newValue as PanelState);
+    };
+    chrome.storage.onChanged.addListener(onChange);
+    return () => chrome.storage.onChanged.removeListener(onChange);
+    // Runs once, when the panel opens.
+  }, []);
+
+  useEffect(() => {
+    const eq = state?.equation;
+    if (!eq) {
+      setLoaded(null);
+      return;
+    }
+    let live = true;
+    setBusy(true);
+    setError(null);
+    equationModule
+      .parse({ text: eq.source, options: { mathStyle: services.settings.get().mathStyle } })
+      .then((r) => live && setLoaded({ tree: r.tree, warnings: r.warnings, key: state.at }))
+      .catch((e: unknown) => {
+        if (!live) return;
+        const msg = e instanceof ParseError ? `This equation could not be read: ${e.message}` : `Something went wrong: ${(e as Error).message}`;
+        setError(msg);
+        setLoaded(null);
+        services.earcons.play('error');
+        services.speech.speak(msg);
+      })
+      .finally(() => live && setBusy(false));
+    return () => {
+      live = false;
+    };
+  }, [state, services]);
+
+  const where = state && state.count > 0 ? `Equation ${state.index + 1} of ${state.count}${state.pageTitle ? ` on ${state.pageTitle}` : ''}` : '';
+
+  return (
+    <>
+      <header className="app-header">
+        <h1>
+          STEMSense <span className="tagline">equations on this page</span>
+        </h1>
+        <div className="header-actions">
+          <button type="button" className="ss-button secondary" onClick={() => setSettingsOpen(true)}>
+            Settings
+          </button>
+          <button type="button" className="ss-button secondary" onClick={() => setHelpOpen(true)}>
+            Keyboard help
+          </button>
+        </div>
+      </header>
+      <main className="app-main">
+        {state && state.count === 0 && (
+          <div className="app-info">
+            I found no equations on this page. STEMSense reads MathML and the LaTeX kept by MathJax, KaTeX and Wikipedia.
+          </div>
+        )}
+        {state && state.count > 0 && (
+          <div className="input-actions" role="group" aria-label="Equations on the page">
+            <button type="button" className="ss-button secondary" disabled={busy} onClick={() => void request({ type: 'stemsense:step', delta: -1 })}>
+              Previous equation
+            </button>
+            <button type="button" className="ss-button secondary" disabled={busy} onClick={() => void request({ type: 'stemsense:step', delta: 1 })}>
+              Next equation
+            </button>
+            {state.list && state.list.length > 1 && (
+              <label>
+                Go to{' '}
+                <select value={state.index} onChange={(e) => void request({ type: 'stemsense:goto', index: Number(e.target.value) })}>
+                  {state.list.map((p, i) => (
+                    <option key={i} value={i}>
+                      {i + 1}. {p}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        )}
+        {error && <div className="app-error">{error}</div>}
+        {!state && <p className="ss-hint">Looking for equations on this page…</p>}
+        {loaded && (
+          <section className="explore-section" aria-labelledby="explore-h">
+            <h2 id="explore-h">{where || loaded.tree.label}</h2>
+            <p className="ss-hint">Alt+Shift+M explores the equation at the cursor; Alt+Shift+period and comma move to the next and previous one.</p>
+            <Explorer
+              key={loaded.key}
+              tree={loaded.tree}
+              module={equationModule}
+              services={services}
+              label={`Equation explorer: ${loaded.tree.label}`}
+              autoFocus
+              warnings={loaded.warnings}
+              onHelp={() => setHelpOpen(true)}
+            />
+          </section>
+        )}
+      </main>
+      <HelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} services={services} moduleName="Equation" moduleActions={equationModule.actions} />
+      <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} services={services} />
+    </>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <Panel services={services} />
+  </StrictMode>,
+);

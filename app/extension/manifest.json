@@ -1,0 +1,55 @@
+{
+  "manifest_version": 3,
+  "name": "STEMSense: equations by ear",
+  "version": "0.1.0",
+  "description": "Explore the equations on any web page by ear, keyboard and braille. Works offline; nothing leaves your computer.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "contextMenus",
+    "sidePanel",
+    "storage",
+    "activeTab"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "side_panel": {
+    "default_path": "extension/sidepanel.html"
+  },
+  "action": {
+    "default_title": "STEMSense: explore the equations on this page"
+  },
+  "commands": {
+    "explore-equation": {
+      "suggested_key": {
+        "default": "Alt+Shift+M"
+      },
+      "description": "Explore the equation at the cursor, or the first one in view"
+    },
+    "next-equation": {
+      "suggested_key": {
+        "default": "Alt+Shift+Period"
+      },
+      "description": "Explore the next equation on the page"
+    },
+    "previous-equation": {
+      "suggested_key": {
+        "default": "Alt+Shift+Comma"
+      },
+      "description": "Explore the previous equation on the page"
+    }
+  }
+}

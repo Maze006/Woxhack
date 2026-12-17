@@ -1,0 +1,78 @@
+/// <reference types="chrome" />
+/**
+ * Content script (P8): finds the equations on the page and answers the background worker.
+ * It changes nothing on the page except a temporary outline around the equation being explored.
+ */
+import { equationContaining, findEquations, type PageEquation } from './find-math';
+import type { EquationReply, EquationRequest } from './messages';
+
+let lastContext: Node | null = null;
+let current = -1;
+let marked: { el: HTMLElement; outline: string; offset: string } | null = null;
+
+document.addEventListener('contextmenu', (e) => (lastContext = e.target as Node), true);
+
+function mark(eq: PageEquation | undefined) {
+  if (marked) {
+    marked.el.style.outline = marked.outline;
+    marked.el.style.outlineOffset = marked.offset;
+    marked = null;
+  }
+  const el = eq?.element as HTMLElement | undefined;
+  if (!el?.style) return;
+  marked = { el, outline: el.style.outline, offset: el.style.outlineOffset };
+  el.style.outline = '3px solid #b3008f';
+  el.style.outlineOffset = '2px';
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+
+function inView(el: Element): boolean {
+  const r = el.getBoundingClientRect();
+  return r.bottom > 0 && r.top < window.innerHeight;
+}
+
+function preview(eq: PageEquation): string {
+  const leaves = Array.from(eq.element.querySelectorAll('mi, mn, mo, mtext'), (n) => n.textContent?.trim()).filter(Boolean);
+  const s = eq.format === 'latex' ? eq.source : leaves.length > 0 ? leaves.join(' ') : (eq.element.textContent ?? '').trim();
+  return s.length > 60 ? `${s.slice(0, 57)}…` : s;
+}
+
+function answer(req: EquationRequest): EquationReply {
+  const list = findEquations(document);
+  if (list.length === 0) {
+    current = -1;
+    return { index: -1, count: 0, equation: null, pageTitle: document.title };
+  }
+  if (req.type === 'stemsense:current') {
+    const sel = window.getSelection();
+    let i = equationContaining(list, lastContext);
+    if (i < 0) i = equationContaining(list, document.activeElement);
+    if (i < 0 && sel && sel.rangeCount > 0 && !sel.isCollapsed) i = equationContaining(list, sel.anchorNode);
+    if (i < 0 && current >= 0 && current < list.length) i = current;
+    if (i < 0) i = Math.max(0, list.findIndex((e) => inView(e.element)));
+    current = i;
+    lastContext = null;
+  } else if (req.type === 'stemsense:step') {
+    current = current < 0 ? (req.delta > 0 ? 0 : list.length - 1) : (current + req.delta + list.length) % list.length;
+  } else if (req.type === 'stemsense:goto') {
+    current = Math.min(list.length - 1, Math.max(0, req.index));
+  } else if (current < 0 || current >= list.length) {
+    current = 0;
+  }
+  const eq = list[current];
+  if (req.type !== 'stemsense:list') mark(eq);
+  return {
+    index: current,
+    count: list.length,
+    equation: { source: eq.source, format: eq.format },
+    list: list.map(preview),
+    pageTitle: document.title,
+  };
+}
+
+chrome.runtime.onMessage.addListener((msg: EquationRequest, _sender, sendResponse) => {
+  if (typeof msg?.type === 'string' && msg.type.startsWith('stemsense:')) {
+    sendResponse(answer(msg));
+  }
+  return false;
+});
