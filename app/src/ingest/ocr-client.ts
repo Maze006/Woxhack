@@ -33,8 +33,22 @@ export async function ocrHealth(signal?: AbortSignal): Promise<{ ok: boolean; mo
   }
 }
 
+/**
+ * The OCR service only accepts this computer (and the extension), so a page served from the
+ * internet, like the GitHub Pages copy, can never reach it. Say so instead of failing oddly.
+ */
+export function ocrReachable(loc: { protocol: string; hostname: string } | undefined = globalThis.location): boolean {
+  if (!loc || !/^https?:$/.test(loc.protocol)) return true;
+  return ['localhost', '127.0.0.1', '[::1]', '::1'].includes(loc.hostname);
+}
+
+export const OCR_ONLINE_MESSAGE =
+  'Reading equations from images only works when STEMSense runs on your own computer with its OCR service. ' +
+  'On this online version, please type or paste the equation as LaTeX instead.';
+
 /** Send an equation image; returns LaTeX for the user to confirm before parsing. */
 export async function recogniseEquation(image: Blob, signal?: AbortSignal): Promise<OcrResult> {
+  if (!ocrReachable()) throw new OcrError(OCR_ONLINE_MESSAGE, true);
   const form = new FormData();
   form.append('image', image, (image as File).name || 'equation.png');
   let r: Response;
