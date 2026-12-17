@@ -2,6 +2,7 @@
 import { useId, useRef, useState } from 'react';
 import type { ModuleId, ModuleInput, StemModule } from '../core/module';
 import { OcrError, recogniseEquation } from '../ingest/ocr-client';
+import { PdfImport } from './PdfImport';
 
 export interface InputPanelProps {
   modules: StemModule[];
@@ -19,6 +20,7 @@ export function InputPanel({ modules, busy, onExplore, onStatus }: InputPanelPro
   const [kind, setKind] = useState<ModuleId | 'auto'>('auto');
   const [reading, setReading] = useState(false);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [pdfOpen, setPdfOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const imageRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -132,10 +134,28 @@ export function InputPanel({ modules, busy, onExplore, onStatus }: InputPanelPro
               {reading ? 'Reading image…' : 'Read an equation image…'}
             </button>
           )}
+          <button type="button" className="ss-button secondary" onClick={() => setPdfOpen(true)} disabled={disabled} aria-expanded={pdfOpen}>
+            Import from a PDF…
+          </button>
           <input ref={fileRef} type="file" accept={[accept, ...IMAGE_TYPES].filter(Boolean).join(',')} onChange={onFile} hidden aria-hidden="true" tabIndex={-1} />
           <input ref={imageRef} type="file" accept={IMAGE_TYPES.join(',')} onChange={onFile} hidden aria-hidden="true" tabIndex={-1} />
         </div>
       </form>
+      {pdfOpen && (
+        <PdfImport
+          disabled={disabled}
+          onEquationImage={(img) => void readImage(img)}
+          onPlotCsv={(csv, warnings) => {
+            setText(csv);
+            setKind('plot');
+            // Explore first: it clears the status line, and this message should stay visible.
+            onExplore({ text: csv, filename: 'digitized.csv' }, 'plot');
+            onStatus(`I digitized the chart into a table and opened it as a plot. ${warnings.join(' ')}`, 'info');
+          }}
+          onStatus={onStatus}
+          onClose={() => setPdfOpen(false)}
+        />
+      )}
       {modules.some((m) => m.samples.length > 0) && (
         <div className="samples">
           <h3>Samples</h3>

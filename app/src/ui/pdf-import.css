@@ -1,0 +1,64 @@
+/* PDF import panel (P6). Uses the core colour variables, so light, dark and high contrast work. */
+.pdf-import {
+  margin-top: 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--ss-border);
+  border-radius: var(--ss-radius);
+  background: var(--ss-panel);
+}
+.pdf-import h3:focus {
+  outline: 3px solid var(--ss-focus);
+  outline-offset: 2px;
+}
+.pdf-pager {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.pdf-pager input {
+  width: 5em;
+}
+.pdf-stage-wrap {
+  max-height: 70vh;
+  overflow: auto;
+  border: 1px solid var(--ss-border);
+  background: #fff;
+  margin: 0.5rem 0;
+}
+.pdf-stage {
+  position: relative;
+  display: inline-block;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.pdf-stage canvas {
+  display: block;
+}
+.pdf-region {
+  position: absolute;
+  border: 3px solid var(--ss-focus);
+  background: color-mix(in srgb, var(--ss-focus) 12%, transparent);
+  pointer-events: none;
+}
+.pdf-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: end;
+  margin: 0.75rem 0;
+  border: 1px solid var(--ss-border);
+  border-radius: var(--ss-radius);
+}
+.pdf-fields label {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.95em;
+}
+.pdf-fields input {
+  width: 8em;
+}
+.pdf-fields .ss-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
