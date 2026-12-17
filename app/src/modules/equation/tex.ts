@@ -80,7 +80,10 @@ let mmlDoc: ReturnType<typeof handler.create> | null = null;
 /** Re-serialise user MathML through MathJax so SRE gets clean, namespaced MathML. */
 export function normalizeMathML(mathml: string): string {
   mmlDoc ??= handler.create('', { InputJax: new MathML() });
-  const node = mmlDoc.convert(mathml, { display: true, end: STATE.CONVERT }) as MmlNode;
+  // Pages put their own ids and classes inside their MathML (Wikipedia does on every symbol). They
+  // would win over the ids we highlight by, so nothing but the maths itself is kept.
+  const own = mathml.replace(/\s(?:id|class|style|about|typeof|href|data-(?!mjx-)[\w-]+)=(?:"[^"]*"|'[^']*')/g, '');
+  const node = mmlDoc.convert(own, { display: true, end: STATE.CONVERT }) as MmlNode;
   return visitor.visitTree(node);
 }
 

@@ -42,6 +42,13 @@ describe('correct readings', () => {
     expect((await read('y = mx + c')).summary).not.toMatch(/at b\b/);
   });
 
+  it('can highlight parts of MathML that carries its own ids, as on Wikipedia', async () => {
+    const t = await read('<math class="mwe-math-element" id="mwAQ" data-mw="{&quot;a&quot;:1}"><mrow id="mwAg"><mi id="mwBA">y</mi><mo id="mwBQ">=</mo><mi id="mwBg">u</mi></mrow></math>');
+    const left = t.children.find((c) => c.label === 'Left side')!;
+    expect(String(t.meta?.svg)).toContain(`id="${left.highlight}"`);
+    expect(String(t.meta?.svg)).not.toMatch(/mwBA|mwe-math/);
+  });
+
   it('explains "n choose k" for what it is', async () => {
     const t = await read(R`C=\binom{n}{k}`);
     expect(t.children.find((c) => c.label === 'Right side')?.summary).toBe('The number of ways to choose k things from n.');
