@@ -1,0 +1,362 @@
+/* Core navigator styles. Colours meet WCAG AA in light and dark. Shared by app and extension. */
+:root {
+  --ss-bg: #ffffff;
+  --ss-fg: #1a1a1a;
+  --ss-muted: #4a4a4a;
+  --ss-panel: #f4f5f7;
+  --ss-border: #c4c8cf;
+  --ss-accent: #0b5cad;
+  --ss-accent-fg: #ffffff;
+  --ss-focus: #b3008f;
+  --ss-focus-bg: #e7f0fb;
+  --ss-warn-bg: #fff4d6;
+  --ss-warn-fg: #5c4200;
+  --ss-radius: 6px;
+  --ss-font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --ss-line: 1.5;
+  --ss-letter: normal;
+}
+
+:root[data-theme='dark'] {
+  --ss-bg: #1e1e1e;
+  --ss-fg: #f0f0f0;
+  --ss-muted: #c2c2c2;
+  --ss-panel: #2a2b2e;
+  --ss-border: #5a5d63;
+  --ss-accent: #6cb4ff;
+  --ss-accent-fg: #0d1b2a;
+  --ss-focus: #ff8ae2;
+  --ss-focus-bg: #1f3550;
+  --ss-warn-bg: #3d3000;
+  --ss-warn-fg: #ffe08a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='auto'] {
+    --ss-bg: #1e1e1e;
+    --ss-fg: #f0f0f0;
+    --ss-muted: #c2c2c2;
+    --ss-panel: #2a2b2e;
+    --ss-border: #5a5d63;
+    --ss-accent: #6cb4ff;
+    --ss-accent-fg: #0d1b2a;
+    --ss-focus: #ff8ae2;
+    --ss-focus-bg: #1f3550;
+    --ss-warn-bg: #3d3000;
+    --ss-warn-fg: #ffe08a;
+  }
+}
+
+/* Neurodivergent mode: calmer reading (plan.md §6.7). Fonts are set by the shell. */
+:root[data-nd='true'] {
+  --ss-line: 1.8;
+  --ss-letter: 0.03em;
+}
+/* OpenDyslexic's letters are already wide; extra tracking would split words apart. */
+:root[data-nd='true'][data-font='opendyslexic'] {
+  --ss-letter: normal;
+}
+:root[data-nd='true'][data-cream='true'] {
+  --ss-bg: #fbf6e9;
+  --ss-panel: #f3ecd9;
+  --ss-fg: #1f1a10;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --ss-border: currentColor;
+    --ss-muted: var(--ss-fg);
+  }
+}
+
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+.explorer {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  color: var(--ss-fg);
+  font-family: var(--ss-font);
+  line-height: var(--ss-line);
+  letter-spacing: var(--ss-letter);
+}
+
+.explorer-main {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+  align-items: start;
+}
+.explorer-main.has-view {
+  grid-template-columns: minmax(18rem, 1fr) minmax(0, 1.4fr);
+}
+@media (max-width: 900px) {
+  .explorer-main.has-view {
+    grid-template-columns: 1fr;
+  }
+}
+
+.explorer-tree-panel,
+.explorer-view,
+.explorer-controls,
+.explorer-detail,
+.explorer-warnings {
+  background: var(--ss-panel);
+  border: 1px solid var(--ss-border);
+  border-radius: var(--ss-radius);
+  padding: 0.75rem;
+  min-width: 0;
+}
+
+.explorer-view {
+  overflow: auto;
+  background: var(--ss-bg);
+}
+
+.nav-tree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 70vh;
+  overflow: auto;
+}
+
+.nav-item {
+  outline: none;
+}
+.nav-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0.15rem 0.4rem;
+  border-radius: 4px;
+  cursor: pointer;
+  border: 2px solid transparent;
+}
+.nav-item.is-focused > .nav-row {
+  background: var(--ss-focus-bg);
+}
+.nav-item:focus-visible > .nav-row,
+.nav-item:focus > .nav-row {
+  border-color: var(--ss-focus);
+}
+.nav-twisty {
+  width: 1rem;
+  flex: none;
+  text-align: center;
+  color: var(--ss-muted);
+}
+.nav-twisty.is-closed::before {
+  content: '▸';
+}
+.nav-twisty.is-open::before {
+  content: '▾';
+}
+.nav-twisty.is-leaf::before {
+  content: '•';
+  font-size: 0.7em;
+}
+.nav-label {
+  font-weight: 600;
+  flex: none;
+  max-width: 60%;
+}
+/* Decorative text comes from data-text via CSS so it never pollutes the accessible name. */
+.nav-brief::before,
+.nav-badge::before {
+  content: attr(data-text);
+}
+.nav-brief {
+  color: var(--ss-muted);
+  font-size: 0.9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.nav-badge {
+  margin-left: auto;
+  font-size: 0.8em;
+  color: var(--ss-accent);
+  white-space: nowrap;
+}
+
+.nav-links {
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--ss-accent);
+  border-radius: var(--ss-radius);
+  background: var(--ss-bg);
+}
+.nav-links-title {
+  margin: 0 0 0.25rem;
+  font-weight: 600;
+}
+.nav-links ol {
+  margin: 0;
+  padding-left: 1.4rem;
+}
+.nav-links li.is-current {
+  font-weight: 700;
+  color: var(--ss-accent);
+}
+.nav-links-hint {
+  margin: 0.25rem 0 0;
+  font-size: 0.85em;
+  color: var(--ss-muted);
+}
+
+.explorer-detail h3,
+.explorer-warnings h3 {
+  margin: 0 0 0.4rem;
+  font-size: 1rem;
+}
+.detail-summary {
+  font-size: 1.05em;
+  border-left: 4px solid var(--ss-accent);
+  padding-left: 0.6rem;
+}
+.explorer.is-nd .detail-summary {
+  font-size: 1.2em;
+}
+.detail-speech {
+  margin: 0.4rem 0;
+}
+.detail-braille {
+  font-size: 1.3em;
+  word-break: break-all;
+}
+.detail-key {
+  font-size: 0.75em;
+  color: var(--ss-muted);
+}
+
+.explorer-warnings {
+  background: var(--ss-warn-bg);
+  color: var(--ss-warn-fg);
+}
+.explorer-warnings ul {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+/* Dialogs and forms used by HelpDialog / SettingsPanel */
+.ss-dialog {
+  max-width: min(44rem, 92vw);
+  max-height: 85vh;
+  border: 2px solid var(--ss-border);
+  border-radius: 10px;
+  background: var(--ss-bg);
+  color: var(--ss-fg);
+  padding: 1.25rem 1.5rem;
+  font-family: var(--ss-font);
+  line-height: var(--ss-line);
+}
+.ss-dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+.ss-dialog h2 {
+  margin-top: 0;
+}
+.ss-dialog table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.ss-dialog th,
+.ss-dialog td {
+  text-align: left;
+  padding: 0.3rem 0.5rem;
+  border-bottom: 1px solid var(--ss-border);
+  vertical-align: top;
+}
+.ss-dialog kbd {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  background: var(--ss-panel);
+  border: 1px solid var(--ss-border);
+  border-radius: 4px;
+  padding: 0 0.3rem;
+  white-space: nowrap;
+}
+.ss-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.ss-button {
+  font: inherit;
+  padding: 0.4rem 0.9rem;
+  border-radius: var(--ss-radius);
+  border: 2px solid var(--ss-accent);
+  background: var(--ss-accent);
+  color: var(--ss-accent-fg);
+  cursor: pointer;
+}
+.ss-button.secondary {
+  background: transparent;
+  color: var(--ss-accent);
+}
+.ss-button:focus-visible {
+  outline: 3px solid var(--ss-focus);
+  outline-offset: 2px;
+}
+
+.ss-form {
+  display: grid;
+  gap: 0.9rem;
+}
+.ss-form fieldset {
+  border: 1px solid var(--ss-border);
+  border-radius: var(--ss-radius);
+  padding: 0.5rem 0.9rem 0.8rem;
+  margin: 0;
+}
+.ss-form legend {
+  font-weight: 600;
+  padding: 0 0.3rem;
+}
+.ss-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.3rem 0;
+}
+.ss-field label {
+  min-width: 9rem;
+}
+.ss-field select,
+.ss-field input[type='range'] {
+  font: inherit;
+  min-width: 12rem;
+}
+.ss-field input:focus-visible,
+.ss-field select:focus-visible {
+  outline: 3px solid var(--ss-focus);
+  outline-offset: 2px;
+}
+.ss-hint {
+  font-size: 0.85em;
+  color: var(--ss-muted);
+  margin: 0.1rem 0 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .explorer *,
+  .ss-dialog {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

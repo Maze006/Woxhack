@@ -1,0 +1,52 @@
+/* Equation view. Glyphs use currentColor, so they follow the page's text colour in light and dark.
+   The highlight outline (#d97706) has at least 3:1 contrast on white and on #1e1e1e. */
+.equation-view {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 0.75rem;
+  overflow-x: auto;
+  color: inherit;
+}
+
+.equation-display {
+  margin: 0;
+}
+
+.equation-caption {
+  font-size: 0.9rem;
+  opacity: 0.85;
+  margin-bottom: 0.25rem;
+}
+
+.equation-svg {
+  font-size: 1.6rem;
+  line-height: 1;
+}
+
+.equation-svg svg {
+  max-width: none;
+  overflow: visible;
+}
+
+.equation-svg g[id] {
+  cursor: pointer;
+}
+
+.equation-svg .equation-hl-box {
+  fill: rgba(217, 119, 6, 0.18);
+  stroke: #d97706;
+  stroke-width: 35;
+}
+
+.equation-svg g.equation-hl > path,
+.equation-svg g.equation-hl g > path {
+  stroke: currentColor;
+  stroke-width: 12;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .equation-svg .equation-hl-box {
+    transition: opacity 120ms ease-out;
+  }
+}

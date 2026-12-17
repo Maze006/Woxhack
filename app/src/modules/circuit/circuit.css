@@ -1,0 +1,69 @@
+/*
+ * Circuit view. Lines and text use currentColor, so they follow the app's text colour in light
+ * and dark themes. The highlight colour #d55e00 is 3.9:1 on white and 4.3:1 on #1e1e1e (WCAG AA
+ * for graphics), and highlights also thicken the line, so they never rely on colour alone.
+ */
+.circuit-view {
+  color: inherit;
+  width: 100%;
+}
+
+.circuit-graph {
+  overflow-x: auto;
+}
+
+.circuit-graph .circuit-svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.circuit-graph .circuit-svg text {
+  fill: currentColor;
+}
+
+.circuit-graph .circuit-svg .node ellipse,
+.circuit-graph .circuit-svg .node polygon,
+.circuit-graph .circuit-svg .node path,
+.circuit-graph .circuit-svg .edge path {
+  stroke: currentColor;
+}
+
+.circuit-graph .circuit-svg .edge polygon {
+  fill: currentColor;
+  stroke: currentColor;
+}
+
+.circuit-graph g.node,
+.circuit-graph g.edge {
+  cursor: pointer;
+}
+
+/* Filled invisibly so the whole shape is clickable. */
+.circuit-graph .circuit-svg .node ellipse,
+.circuit-graph .circuit-svg .node polygon,
+.circuit-graph .circuit-svg .node path {
+  pointer-events: all;
+}
+
+.circuit-graph .circuit-svg .circuit-hl ellipse,
+.circuit-graph .circuit-svg .circuit-hl polygon,
+.circuit-graph .circuit-svg .circuit-hl path {
+  stroke: #d55e00;
+  stroke-width: 4px;
+}
+
+.circuit-graph .circuit-svg .circuit-hl.edge polygon {
+  fill: #d55e00;
+  stroke-width: 1px;
+}
+
+.circuit-graph .circuit-hl text {
+  font-weight: 700;
+}
+
+.circuit-view-error {
+  margin: 0.5rem 0;
+  font-style: italic;
+}

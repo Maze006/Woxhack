@@ -1,0 +1,9 @@
+# Install torch first from the CPU index:
+#   pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cpu
+# torch 2.16+ removed torch.jit.script, which pix2tex's pinned timm 0.5.4 still uses.
+torch==2.6.0
+torchvision==0.21.0
+pix2tex==0.1.4
+fastapi
+uvicorn[standard]
+python-multipart

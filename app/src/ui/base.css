@@ -1,0 +1,32 @@
+/* Page-level base styles for the web app shell. Theme variables live in core/core.css. */
+@import '../core/core.css';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--ss-bg);
+  color: var(--ss-fg);
+}
+
+body {
+  margin: 0;
+  font-family: var(--ss-font);
+  line-height: var(--ss-line);
+  letter-spacing: var(--ss-letter);
+  background: var(--ss-bg);
+  color: var(--ss-fg);
+  font-size: 1.0625rem;
+}
+
+a {
+  color: var(--ss-accent);
+}
+
+:focus-visible {
+  outline: 3px solid var(--ss-focus);
+  outline-offset: 2px;
+}

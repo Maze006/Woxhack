@@ -1,0 +1,159 @@
+/* Plot view. Series colours are colour-blind safe (Okabe–Ito based) and also differ by dash
+   pattern and marker shape. All meet 3:1 against their background (WCAG AA for graphics). */
+.plot-view {
+  --plot-s0: #0072b2;
+  --plot-s1: #c04e00;
+  --plot-s2: #00785a;
+  --plot-s3: #8a3a78;
+  --plot-s4: #7a5c00;
+  --plot-s5: #4d4d4d;
+  color: var(--ss-fg, #1a1a1a);
+}
+
+:root[data-theme='dark'] .plot-view {
+  --plot-s0: #56b4e9;
+  --plot-s1: #e69f00;
+  --plot-s2: #3ccb9a;
+  --plot-s3: #e597c4;
+  --plot-s4: #f0e442;
+  --plot-s5: #c8c8c8;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='auto'] .plot-view {
+    --plot-s0: #56b4e9;
+    --plot-s1: #e69f00;
+    --plot-s2: #3ccb9a;
+    --plot-s3: #e597c4;
+    --plot-s4: #f0e442;
+    --plot-s5: #c8c8c8;
+  }
+}
+
+.plot-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+  font-family: var(--ss-font, system-ui, sans-serif);
+}
+
+.plot-svg text {
+  fill: var(--ss-fg, #1a1a1a);
+  font-size: 13px;
+}
+.plot-svg .plot-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+.plot-svg .plot-axis-title {
+  font-weight: 600;
+}
+.plot-grid {
+  stroke: var(--ss-border, #c4c8cf);
+  stroke-width: 1;
+  opacity: 0.55;
+}
+.plot-zero {
+  stroke: var(--ss-muted, #4a4a4a);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.plot-axis {
+  stroke: var(--ss-fg, #1a1a1a);
+  stroke-width: 1.5;
+  fill: none;
+}
+
+.plot-series {
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+.plot-series.plot-dim {
+  opacity: 0.28;
+}
+.plot-line {
+  fill: none;
+  stroke-width: 2.25;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.plot-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+}
+.plot-area {
+  stroke: none;
+  opacity: 0.18;
+}
+.plot-legend,
+.plot-axis-zone {
+  cursor: pointer;
+}
+
+.plot-highlight {
+  pointer-events: none;
+}
+.plot-halo {
+  fill: none;
+  stroke: var(--ss-focus, #b3008f);
+  stroke-width: 9;
+  opacity: 0.35;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.plot-emph {
+  fill: none;
+  stroke-width: 4;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.plot-ring {
+  fill: none;
+  stroke: var(--ss-focus, #b3008f);
+  stroke-width: 3;
+}
+.plot-guide {
+  stroke: var(--ss-focus, #b3008f);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+  fill: none;
+}
+.plot-band {
+  fill: var(--ss-focus, #b3008f);
+  opacity: 0.14;
+}
+.plot-outline {
+  fill: none;
+  stroke: var(--ss-focus, #b3008f);
+  stroke-width: 3;
+}
+
+.plot-cursor line {
+  stroke: var(--ss-fg, #1a1a1a);
+  stroke-width: 2;
+}
+.plot-cursor circle {
+  fill: var(--ss-bg, #ffffff);
+  stroke: var(--ss-fg, #1a1a1a);
+  stroke-width: 3;
+}
+
+.plot-hint {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+  color: var(--ss-muted, #4a4a4a);
+}
+.plot-hint kbd {
+  border: 1px solid var(--ss-border, #c4c8cf);
+  border-radius: 3px;
+  padding: 0 0.3em;
+  font-family: inherit;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plot-series {
+    transition: none;
+  }
+}

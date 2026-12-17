@@ -1,0 +1,178 @@
+/*
+ * State-machine view and controls. Lines and text use currentColor, so they follow the app's
+ * text colour in light and dark themes. The two accent colours are each at least 3:1 (WCAG AA
+ * for graphics) against both white and #1e1e1e:
+ *   #d55e00 focus      — 3.9:1 on white, 4.3:1 on #1e1e1e
+ *   #009e73 simulation — 3.4:1 on white, 4.9:1 on #1e1e1e
+ * Highlights never rely on colour alone: they also change stroke width or dash pattern.
+ */
+.sm-view {
+  --sm-focus: #d55e00;
+  --sm-sim: #009e73;
+  --sm-sim-fill: rgba(0, 158, 115, 0.18);
+  --sm-reject-fill: rgba(213, 94, 0, 0.16);
+  color: inherit;
+  width: 100%;
+}
+
+.sm-graph {
+  overflow-x: auto;
+}
+
+.sm-graph .sm-svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.sm-graph .sm-svg text {
+  fill: currentColor;
+}
+
+/* :where() keeps these weaker than the highlight rules below. */
+.sm-graph .sm-svg :where(.node ellipse, .node polygon, .edge path) {
+  stroke: currentColor;
+}
+
+.sm-graph .sm-svg :where(.edge polygon) {
+  fill: currentColor;
+  stroke: currentColor;
+}
+
+.sm-graph g.node,
+.sm-graph g.edge {
+  cursor: pointer;
+}
+
+/* Simulation: edges taken so far (dashed), this step's edges (solid, thick), current states (tinted, pulsing). */
+.sm-graph .sm-path path {
+  stroke: var(--sm-sim);
+  stroke-width: 2.5px;
+  stroke-dasharray: 6 3;
+}
+
+.sm-graph .sm-path polygon {
+  fill: var(--sm-sim);
+  stroke: var(--sm-sim);
+}
+
+.sm-graph .sm-step path {
+  stroke: var(--sm-sim);
+  stroke-width: 4px;
+  stroke-dasharray: none;
+}
+
+.sm-graph .sm-current ellipse {
+  stroke: var(--sm-sim);
+  stroke-width: 4px;
+  fill: var(--sm-sim-fill);
+}
+
+.sm-running .sm-graph .sm-current ellipse {
+  animation: sm-pulse 0.9s ease-in-out infinite alternate;
+}
+
+.sm-graph .sm-final-accept ellipse {
+  stroke-width: 5px;
+}
+
+.sm-graph .sm-final-reject ellipse {
+  fill: var(--sm-reject-fill);
+  stroke-dasharray: 5 3;
+}
+
+/* Focus highlight last, so it wins where it overlaps the simulation. */
+.sm-graph .sm-hl ellipse,
+.sm-graph .sm-hl path {
+  stroke: var(--sm-focus);
+  stroke-width: 4.5px;
+}
+
+.sm-graph .sm-hl polygon {
+  fill: var(--sm-focus);
+  stroke: var(--sm-focus);
+}
+
+.sm-graph .sm-hl text {
+  font-weight: 700;
+}
+
+@keyframes sm-pulse {
+  from {
+    stroke-width: 3px;
+  }
+  to {
+    stroke-width: 7px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sm-running .sm-graph .sm-current ellipse {
+    animation: none;
+  }
+}
+
+.sm-view-error {
+  margin: 0.5rem 0;
+  font-style: italic;
+}
+
+/* Controls */
+.sm-controls {
+  margin-top: 0.75rem;
+}
+
+.sm-sim-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sm-sim-form label {
+  font-weight: 600;
+}
+
+.sm-sim-form input {
+  font: inherit;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  min-width: 12ch;
+  padding: 0.3rem 0.5rem;
+}
+
+.sm-sim-form button {
+  font: inherit;
+  padding: 0.3rem 0.9rem;
+}
+
+.sm-hint {
+  margin: 0.35rem 0 0;
+  font-size: 0.9em;
+}
+
+.sm-trace {
+  margin-top: 0.5rem;
+}
+
+.sm-trace p {
+  margin: 0.25rem 0;
+}
+
+.sm-trace-steps {
+  margin: 0.25rem 0;
+  padding-left: 1.75rem;
+}
+
+.sm-trace-steps li[aria-current='step'] {
+  font-weight: 700;
+}
+
+.sm-trace-result {
+  padding-left: 0.6rem;
+  border-left: 5px solid #009e73;
+}
+
+.sm-trace-result.sm-rejected {
+  border-left: 5px dashed #d55e00;
+}

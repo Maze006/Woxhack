@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Equation preview</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 1rem; background: #fff; color: #111; }
+      @media (prefers-color-scheme: dark) { body { background: #1e1e1e; color: #eee; } }
+      .eqp-layout { display: grid; grid-template-columns: minmax(18rem, 28rem) 1fr; gap: 1rem; }
+      .eqp-tree { font-size: 0.85rem; max-height: 85vh; overflow: auto; }
+      .eqp-tree button { all: unset; cursor: pointer; display: block; padding: 1px 4px; }
+      .eqp-tree button[aria-current='true'] { outline: 2px solid #d97706; }
+      .eqp-status { min-height: 2.5em; margin: 0.5rem 0; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/modules/equation/preview.tsx"></script>
+  </body>
+</html>

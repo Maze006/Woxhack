@@ -1,0 +1,187 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+  "title": "Free fall on Earth and on the Moon",
+  "description": "Distance fallen by a dropped ball, from d = g t squared over 2",
+  "data": {
+    "values": [
+      {
+        "time": 0,
+        "distance": 0,
+        "body": "Earth"
+      },
+      {
+        "time": 0.2,
+        "distance": 0.2,
+        "body": "Earth"
+      },
+      {
+        "time": 0.4,
+        "distance": 0.78,
+        "body": "Earth"
+      },
+      {
+        "time": 0.6,
+        "distance": 1.77,
+        "body": "Earth"
+      },
+      {
+        "time": 0.8,
+        "distance": 3.14,
+        "body": "Earth"
+      },
+      {
+        "time": 1,
+        "distance": 4.91,
+        "body": "Earth"
+      },
+      {
+        "time": 1.2,
+        "distance": 7.06,
+        "body": "Earth"
+      },
+      {
+        "time": 1.4,
+        "distance": 9.61,
+        "body": "Earth"
+      },
+      {
+        "time": 1.6,
+        "distance": 12.56,
+        "body": "Earth"
+      },
+      {
+        "time": 1.8,
+        "distance": 15.89,
+        "body": "Earth"
+      },
+      {
+        "time": 2,
+        "distance": 19.62,
+        "body": "Earth"
+      },
+      {
+        "time": 2.2,
+        "distance": 23.74,
+        "body": "Earth"
+      },
+      {
+        "time": 2.4,
+        "distance": 28.25,
+        "body": "Earth"
+      },
+      {
+        "time": 2.6,
+        "distance": 33.16,
+        "body": "Earth"
+      },
+      {
+        "time": 2.8,
+        "distance": 38.46,
+        "body": "Earth"
+      },
+      {
+        "time": 3,
+        "distance": 44.14,
+        "body": "Earth"
+      },
+      {
+        "time": 0,
+        "distance": 0,
+        "body": "Moon"
+      },
+      {
+        "time": 0.2,
+        "distance": 0.03,
+        "body": "Moon"
+      },
+      {
+        "time": 0.4,
+        "distance": 0.13,
+        "body": "Moon"
+      },
+      {
+        "time": 0.6,
+        "distance": 0.29,
+        "body": "Moon"
+      },
+      {
+        "time": 0.8,
+        "distance": 0.52,
+        "body": "Moon"
+      },
+      {
+        "time": 1,
+        "distance": 0.81,
+        "body": "Moon"
+      },
+      {
+        "time": 1.2,
+        "distance": 1.17,
+        "body": "Moon"
+      },
+      {
+        "time": 1.4,
+        "distance": 1.59,
+        "body": "Moon"
+      },
+      {
+        "time": 1.6,
+        "distance": 2.07,
+        "body": "Moon"
+      },
+      {
+        "time": 1.8,
+        "distance": 2.62,
+        "body": "Moon"
+      },
+      {
+        "time": 2,
+        "distance": 3.24,
+        "body": "Moon"
+      },
+      {
+        "time": 2.2,
+        "distance": 3.92,
+        "body": "Moon"
+      },
+      {
+        "time": 2.4,
+        "distance": 4.67,
+        "body": "Moon"
+      },
+      {
+        "time": 2.6,
+        "distance": 5.48,
+        "body": "Moon"
+      },
+      {
+        "time": 2.8,
+        "distance": 6.35,
+        "body": "Moon"
+      },
+      {
+        "time": 3,
+        "distance": 7.29,
+        "body": "Moon"
+      }
+    ]
+  },
+  "mark": "line",
+  "encoding": {
+    "x": {
+      "field": "time",
+      "type": "quantitative",
+      "title": "time (s)"
+    },
+    "y": {
+      "field": "distance",
+      "type": "quantitative",
+      "title": "distance fallen (m)"
+    },
+    "color": {
+      "field": "body",
+      "type": "nominal",
+      "title": "where"
+    }
+  }
+}
