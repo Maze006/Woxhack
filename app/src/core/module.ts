@@ -14,6 +14,8 @@ export interface ParseOptions {
   mathStyle?: 'clearspeak' | 'mathspeak';
   /** The text was typed or copied by a person, so "x^10" and "a/b" mean what they look like. */
   plainText?: boolean;
+  /** Text found around an equation on a web page, which often says what its letters mean. */
+  nearby?: string;
 }
 
 /** What the user gave us. Text inputs (pasted or a text file) arrive as `text`. */

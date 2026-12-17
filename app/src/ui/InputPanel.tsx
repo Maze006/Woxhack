@@ -116,10 +116,11 @@ export function InputPanel({
     if (h.openTool) setTool(h.openTool);
     if (h.kind) setKind(h.kind);
     if (typeof h.text === 'string') {
-      setText(h.text);
+      // MathML from a web page is a wall of code: open it, but keep it out of the box.
+      setText(h.autoExplore && /^\s*<math[\s>]/i.test(h.text) ? '' : h.text);
       if (!h.openTool) setTool('paste');
       if (h.autoExplore && h.text.trim()) {
-        onExplore({ text: h.text, options: { plainText: true } }, h.kind ?? 'auto');
+        onExplore({ text: h.text, options: { plainText: h.plainText ?? true, nearby: h.nearby } }, h.kind ?? 'auto');
       } else {
         setTimeout(() => textRef.current?.focus(), 0);
       }

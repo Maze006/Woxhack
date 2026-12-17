@@ -4,10 +4,12 @@
  */
 import { ParseError, type ModuleInput, type ModuleResult, type StemModule } from '../../core/module';
 import type { NavNode } from '../../core/navnode';
+import { listJoin } from '../../core/format';
+import { addDefinitions } from './context';
 import { detectScore } from './extract';
 import { isPlainMath, PlainMathError, plainToLatex } from './plain';
 import { samples } from './samples';
-import { brailleAction, glossaryAction } from './actions';
+import { glossaryAction } from './actions';
 import { EquationView } from './EquationView';
 
 export { setSreBasePath, getSreBasePath } from './config';
@@ -17,7 +19,7 @@ export function isKnownEquation(tree: NavNode): boolean {
   return tree.kind === 'equation' && tree.label !== 'Equation';
 }
 
-async function parse(input: ModuleInput): Promise<ModuleResult> {
+async function read(input: ModuleInput): Promise<ModuleResult> {
   const { parseEquationInput } = await import('./pipeline');
   if (!input.options?.plainText || input.filename || !input.text.trim() || !isPlainMath(input.text)) return parseEquationInput(input);
   try {
@@ -28,6 +30,15 @@ async function parse(input: ModuleInput): Promise<ModuleResult> {
     if (e instanceof PlainMathError) throw new ParseError(`${e.message}.`);
     throw e;
   }
+}
+
+async function parse(input: ModuleInput): Promise<ModuleResult> {
+  const result = await read(input);
+  if (!input.options?.nearby) return result;
+  const { tree, found } = addDefinitions(result.tree, input.options.nearby);
+  if (found.length === 0) return result;
+  const letters = listJoin(found.map((d) => d.symbol));
+  return { tree, warnings: [...result.warnings, `The page says what ${letters} ${found.length > 1 ? 'mean' : 'means'}. Look under Variables.`] };
 }
 
 const equationModule: StemModule = {
@@ -44,7 +55,7 @@ const equationModule: StemModule = {
   },
   parse,
   View: EquationView,
-  actions: [glossaryAction, brailleAction],
+  actions: [glossaryAction],
   samples,
 };
 

@@ -64,6 +64,7 @@ export default function App({ services }: { services: CoreServices }) {
   const [externalReq, setExternalReq] = useState<ExternalWorkspaceRequest | null>(null);
   const loadCounter = useRef(0);
   const reqSeq = useRef(0);
+  const lastHandoff = useRef(0);
 
   const pushWorkspaceRequest = useCallback((handoff: WorkspaceHandoff) => {
     reqSeq.current += 1;
@@ -135,7 +136,9 @@ export default function App({ services }: { services: CoreServices }) {
     if (!ready) return;
     const pull = () => {
       const h = consumePendingHandoff();
-      if (!h) return;
+      // A new tab gets the same work twice: in its address, and from the extension's storage.
+      if (!h || h.at === lastHandoff.current) return;
+      lastHandoff.current = h.at;
       // Never pick a mode for the user: their choice may still be on its way from the extension,
       // and saving one here would overwrite it there. Until it arrives the start page is shown,
       // with this work waiting behind it.
@@ -409,7 +412,7 @@ export default function App({ services }: { services: CoreServices }) {
           </section>
         )}
         {!starting && loaded?.module.id === 'equation' && loaded.tree.kind === 'equation' && !isKnownEquation(loaded.tree) && (
-          <AiGuess services={services} formula={String(loaded.tree.meta?.latex ?? loaded.tree.speech.normal)} spoken={loaded.tree.speech.normal} />
+          <AiGuess services={services} formula={String(loaded.tree.meta?.latex ?? loaded.tree.speech.normal)} spoken={loaded.tree.speech.normal} nearby={loaded.input.options?.nearby} />
         )}
         {!starting && !simple && loaded && (
           <section id="explore" ref={sectionRef} className="explore-section" aria-labelledby="explore-h" tabIndex={-1}>

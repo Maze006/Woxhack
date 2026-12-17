@@ -11,8 +11,6 @@ import type { SettingsStorage } from '../core/settings';
 export const SYNC_KEY = 'stemsense.settings.v1';
 const SAVED_EVENT = 'stemsense:settings-saved';
 const EXTERNAL_EVENT = 'stemsense:settings-external';
-/** The last text copied from the site, so reloading it doesn't undo changes made in the panel. */
-const COPIED_KEY = 'stemsense.settings.copied';
 const LOCAL_PREFS_URL = 'http://127.0.0.1:8000/preferences';
 
 /** Only STEMSense's own pages may exchange settings with the extension. */
@@ -24,63 +22,53 @@ export function isStemSenseSite(url: string): boolean {
   return u.protocol === 'https:' && u.hostname === 'maze006.github.io' && /^\/Woxhack(\/|$)/i.test(u.pathname);
 }
 
-/** Copy the site's saved settings to the extension if they are new. Returns whether it did. */
-export async function copySiteSettings(storage: Storage = localStorage): Promise<boolean> {
-  const text = storage.getItem(SYNC_KEY);
-  if (!text) return false;
-  const copied = await chrome.storage.local.get(COPIED_KEY);
-  if (copied[COPIED_KEY] === text) return false;
-  let settings: unknown;
+interface Saved extends Record<string, unknown> {
+  profile: string;
+  savedAt?: number;
+}
+
+/** Settings count once a mode was chosen; defaults must never replace a real choice. */
+function chosen(v: unknown): Saved | null {
+  return v && typeof v === 'object' && (v as Saved).profile != null ? (v as Saved) : null;
+}
+
+function readSite(storage: Storage): Saved | null {
   try {
-    settings = JSON.parse(text);
+    return chosen(JSON.parse(storage.getItem(SYNC_KEY) ?? 'null'));
   } catch {
-    return false;
+    return null;
   }
-  if (!settings || typeof settings !== 'object') return false;
-  await chrome.storage.sync.set({ [SYNC_KEY]: settings });
-  await chrome.storage.local.set({ [COPIED_KEY]: text });
-  return true;
 }
 
 /**
- * Copy the extension's saved settings back to the site when the site hasn't chosen a profile yet
- * or when the user updates settings in the extension while the site is open.
+ * Give the site and the extension the same settings: whichever was changed last wins, in both
+ * directions, so a choice is only ever made once. Returns which side was updated.
  */
-export async function pullExtensionSettingsToSite(storage: Storage = localStorage, force = false): Promise<boolean> {
-  const r = await chrome.storage.sync.get(SYNC_KEY);
-  const ext = r[SYNC_KEY] as Record<string, unknown> | undefined;
-  if (!ext || typeof ext !== 'object' || ext.profile == null) return false;
-  if (!force) {
-    const raw = storage.getItem(SYNC_KEY);
-    if (raw) {
-      try {
-        const cur = JSON.parse(raw) as Record<string, unknown>;
-        if (cur && typeof cur === 'object' && cur.profile != null) return false;
-      } catch {
-        /* overwrite damaged data */
-      }
-    }
+export async function syncSettings(storage: Storage = localStorage): Promise<'site' | 'extension' | null> {
+  const ext = chosen((await chrome.storage.sync.get(SYNC_KEY))[SYNC_KEY]);
+  // Read after waiting: the user may have changed something meanwhile.
+  const site = readSite(storage);
+  if (!ext && !site) return null;
+  if (ext && site && JSON.stringify(sorted(ext)) === JSON.stringify(sorted(site))) return null;
+  if (site && (!ext || (site.savedAt ?? 0) >= (ext.savedAt ?? 0))) {
+    await chrome.storage.sync.set({ [SYNC_KEY]: site });
+    return 'extension';
   }
-  const serialized = JSON.stringify(ext);
-  if (storage.getItem(SYNC_KEY) === serialized) return false;
-  storage.setItem(SYNC_KEY, serialized);
-  await chrome.storage.local.set({ [COPIED_KEY]: serialized });
+  storage.setItem(SYNC_KEY, JSON.stringify(ext));
   document.dispatchEvent(new Event(EXTERNAL_EVENT));
-  return true;
+  return 'site';
 }
+
+/** Chrome storage returns keys in its own order. */
+const sorted = (o: object) => Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1));
 
 export function startSiteSync(): void {
   if (!isStemSenseSite(location.href)) return;
-  const syncInitial = async () => {
-    const pulled = await pullExtensionSettingsToSite().catch(() => false);
-    if (!pulled) await copySiteSettings().catch(() => undefined);
-  };
-  void syncInitial();
-  document.addEventListener(SAVED_EVENT, () => void copySiteSettings().catch(() => undefined));
+  const sync = () => void syncSettings().catch(() => undefined);
+  sync();
+  document.addEventListener(SAVED_EVENT, sync);
   chrome.storage.onChanged?.addListener((changes, area) => {
-    if (area === 'sync' && changes[SYNC_KEY]?.newValue) {
-      void pullExtensionSettingsToSite(localStorage, true).catch(() => undefined);
-    }
+    if (area === 'sync' && changes[SYNC_KEY]) sync();
   });
 }
 

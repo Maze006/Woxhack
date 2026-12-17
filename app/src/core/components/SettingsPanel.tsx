@@ -152,7 +152,7 @@ export function SettingsPanel({ open, onClose, services }: SettingsPanelProps) {
             <label htmlFor={f('math')}>Maths reading style</label>
             <select id={f('math')} value={s.mathStyle} onChange={(e) => set({ mathStyle: e.target.value as Settings['mathStyle'] })}>
               <option value="clearspeak">ClearSpeak (friendlier)</option>
-              <option value="mathspeak">MathSpeak (precise, Braille-style)</option>
+              <option value="mathspeak">MathSpeak (more precise)</option>
             </select>
           </div>
           <div className="ss-field">

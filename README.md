@@ -1,6 +1,6 @@
 # STEMSense
 
-Explore STEM content by ear, keyboard and braille: equations, plots, state machines and circuits.
+Explore STEM content by ear and keyboard, or one step at a time: equations, plots, state machines and circuits.
 Everything runs on your own computer. Everything it reads is worked out by fixed rules, not AI, and nothing is sent to a server.
 For formulas it cannot name, Chrome's own on-device AI can offer a guess if you ask. It is always labelled as a guess.
 
@@ -95,4 +95,4 @@ Use it on any page with maths written in MathML, KaTeX, MathJax or on Wikipedia:
 - **Alt+Shift+.** and **Alt+Shift+,** move to the next and previous equation.
 - Right-click an equation and choose "Explore this equation with STEMSense", or click the toolbar button.
 
-The equation opens in a side panel with the same explorer, speech and braille as the web app, and is outlined on the page. You can change the shortcuts at `chrome://extensions/shortcuts`.
+The equation opens in a side panel with the same explorer and speech as the web app, and is outlined on the page. You can change the shortcuts at `chrome://extensions/shortcuts`.

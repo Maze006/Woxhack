@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { installSreFetch, mockCtx, requestedUrls } from './sre-test-setup';
 import mod from './index';
 import { getSreBasePath, setSreBasePath } from './config';
@@ -206,16 +206,5 @@ describe('actions', () => {
     const g = mod.actions!.find((a) => a.key === 'g')!;
     await g.run(child(t, 'Right side', 'Denominator'), t, ctx);
     expect(ctx.spoken[0]).toMatch(/^Variables: x, the unknown; .*c, the constant term\.$/);
-  });
-
-  it('c copies the focused part’s Braille and confirms', async () => {
-    const t = await parse({ text: QUADRATIC });
-    const writeText = vi.fn(() => Promise.resolve());
-    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
-    const ctx = mockCtx();
-    const c = mod.actions!.find((a) => a.key === 'c')!;
-    await c.run(child(t, 'Right side', 'Denominator'), t, ctx);
-    expect(writeText).toHaveBeenCalledWith('⠆⠁');
-    expect(ctx.spoken[0]).toBe('Copied the Nemeth Braille for Denominator to the clipboard.');
   });
 });

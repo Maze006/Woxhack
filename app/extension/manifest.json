@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "STEMSense: equations by ear",
   "version": "0.2.0",
-  "description": "Explore equations on any web page or browser PDF by ear, keyboard, OCR and braille, or open directly in the main STEMSense workspace.",
+  "description": "Explore equations on any web page or browser PDF by ear, keyboard and OCR, or open directly in the main STEMSense workspace.",
   "minimum_chrome_version": "116",
   "permissions": [
     "contextMenus",

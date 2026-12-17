@@ -42,3 +42,4 @@ export interface CaptureTabReply {
 
 export const STATE_KEY = 'stemsense:panel';
 export const DEFAULT_WORKSPACE_ORIGIN = 'http://localhost:5173/';
+export const PUBLIC_WORKSPACE_ORIGIN = 'https://maze006.github.io/Woxhack/';

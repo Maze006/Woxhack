@@ -1,7 +1,7 @@
 /// <reference types="chrome" />
 /**
  * Extension side panel (P8+):
- * - Explores equations on any web page by ear, keyboard, step-by-step, and braille
+ * - Explores equations on any web page by ear, keyboard and step-by-step
  * - Supports plain "M" to explore at the cursor and copying/pasting plain-text or LaTeX formulas
  * - Lets a student viewing a PDF, slide deck, or scanned page snip any visible region for instant OCR
  * - Lets a student type or paste content directly in the extension and explore here OR jump straight
@@ -19,7 +19,6 @@ import { AiGuess } from '../core/components/AiGuess';
 import { HelpDialog } from '../core/components/HelpDialog';
 import { SettingsPanel } from '../core/components/SettingsPanel';
 import { StartPage } from '../core/components/StartPage';
-import { listJoin } from '../core/format';
 import { ParseError } from '../core/module';
 import type { NavNode } from '../core/navnode';
 import { Explorer } from '../core/navigator/Explorer';
@@ -29,7 +28,6 @@ import { useSettings } from '../core/settings';
 import { blobToDataUrl, type WorkspaceHandoff } from '../ingest/handoff';
 import { OcrError, recogniseEquation } from '../ingest/ocr-client';
 import equationModule, { isKnownEquation, setSreBasePath } from '../modules/equation';
-import { addDefinitions } from '../modules/equation/context';
 import { looksLikeFormula } from '../modules/equation/plain';
 import {
   STATE_KEY,
@@ -80,6 +78,7 @@ interface Loaded {
   tree: NavNode;
   warnings: string[];
   sourceText: string;
+  plainText: boolean;
   /** The page's text around the equation, if it came from a page. */
   nearby?: string;
   key: number;
@@ -131,14 +130,11 @@ function Panel({ services }: { services: CoreServices }) {
       try {
         const r = await equationModule.parse({
           text: trimmed,
-          options: { mathStyle: services.settings.get().mathStyle, plainText },
+          options: { mathStyle: services.settings.get().mathStyle, plainText, nearby },
         });
         if (seq !== parseSeq.current) return;
-        const { tree, found } = addDefinitions(r.tree, nearby ?? '');
-        const letters = listJoin(found.map((d) => d.symbol));
-        const note = found.length > 0 ? [`This page says what ${letters} ${found.length > 1 ? 'mean' : 'means'}. Look under Variables.`] : [];
         loadKey.current += 1;
-        setLoaded({ tree, warnings: [...r.warnings, ...note], sourceText: trimmed, nearby, key: loadKey.current });
+        setLoaded({ tree: r.tree, warnings: r.warnings, sourceText: trimmed, plainText, nearby, key: loadKey.current });
       } catch (e: unknown) {
         if (seq !== parseSeq.current) return;
         const msg =
@@ -388,7 +384,14 @@ function Panel({ services }: { services: CoreServices }) {
   };
 
   const starting = choosing || profile === null;
-  const currentText = customText.trim() || loaded?.sourceText;
+  /** What "Open Main Page" sends: the equation being explored, exactly as it was read here. */
+  const typed = customText.trim();
+  const sameAsLoaded = loaded !== null && (!typed || typed === loaded.sourceText);
+  const work: Partial<WorkspaceHandoff> | null = sameAsLoaded
+    ? { text: loaded.sourceText, kind: 'equation', plainText: loaded.plainText, nearby: loaded.nearby }
+    : typed
+      ? { text: typed, plainText: true }
+      : null;
   const where = state?.copied
     ? 'The formula you copied'
     : state && state.count > 0
@@ -501,11 +504,11 @@ function Panel({ services }: { services: CoreServices }) {
         <button
           type="button"
           className="ss-button secondary"
-          disabled={busy || ocrBusy || !customText.trim()}
+          disabled={busy || ocrBusy || !work}
           onClick={() =>
             void sendToMainWorkspace({
               openTool: 'paste',
-              text: customText,
+              ...work,
               autoExplore: true,
               sourceTitle: state?.pageTitle || snipTitle || 'extension',
             })
@@ -533,9 +536,9 @@ function Panel({ services }: { services: CoreServices }) {
                 className="ss-button"
                 onClick={() =>
                   void sendToMainWorkspace({
-                    openTool: currentText ? 'paste' : 'ocr',
-                    text: currentText,
-                    autoExplore: !!currentText,
+                    ...work,
+                    openTool: work ? 'paste' : 'ocr',
+                    autoExplore: !!work,
                     sourceTitle: state?.pageTitle || snipTitle || undefined,
                   })
                 }

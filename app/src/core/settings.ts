@@ -13,6 +13,8 @@ export type Theme = 'auto' | 'light' | 'dark';
 export interface Settings {
   /** What the user picked on the start page; null until they have chosen. */
   profile: Profile | null;
+  /** When the user last changed anything (ms). The site and the extension keep the newer of the two. */
+  savedAt: number;
   /** 'voice' = our TTS speaks; 'screenreader' = silent, text goes to aria-label + live region. */
   outputMode: OutputMode;
   /** Speech rate, 0.5–2.5. */
@@ -39,6 +41,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   profile: null,
+  savedAt: 0,
   outputMode: 'voice',
   rate: 1,
   pitch: 1,
@@ -188,6 +191,7 @@ export function sanitize(raw: Partial<Settings> | null | undefined): Settings {
   const isNum = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
   const isBool = (v: unknown) => typeof v === 'boolean';
   pick('profile', oneOf(null, 'listen', 'reading', 'steps'));
+  pick('savedAt', isNum);
   pick('outputMode', oneOf('voice', 'screenreader'));
   pick('rate', isNum);
   pick('pitch', isNum);
@@ -236,7 +240,7 @@ export class SettingsStore {
   }
 
   set(patch: Partial<Settings>): void {
-    this.state = sanitize({ ...this.state, ...patch });
+    this.state = sanitize({ ...this.state, ...patch, savedAt: Date.now() });
     this.emit();
     void this.backend.save(this.state);
   }

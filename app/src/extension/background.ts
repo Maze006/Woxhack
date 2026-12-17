@@ -8,6 +8,7 @@
 import { encodeHandoffHash, HANDOFF_EXT_KEY, type WorkspaceHandoff } from '../ingest/handoff';
 import {
   DEFAULT_WORKSPACE_ORIGIN,
+  PUBLIC_WORKSPACE_ORIGIN,
   STATE_KEY,
   type CaptureTabReply,
   type EquationReply,
@@ -59,6 +60,16 @@ async function run(tab: chrome.tabs.Tab | undefined, req: EquationRequest) {
   await store(tab.id, await ask(tab.id, req), tab.title ?? '');
 }
 
+/** The site on this computer (it can read pictures) if it is running, else the public one. */
+async function workspaceOrigin(): Promise<string> {
+  try {
+    await fetch(DEFAULT_WORKSPACE_ORIGIN, { signal: AbortSignal.timeout(800), cache: 'no-store' });
+    return DEFAULT_WORKSPACE_ORIGIN;
+  } catch {
+    return PUBLIC_WORKSPACE_ORIGIN;
+  }
+}
+
 async function openOrFocusWorkspace(handoff: WorkspaceHandoff): Promise<void> {
   await chrome.storage.local.set({ [HANDOFF_EXT_KEY]: handoff });
   const tabs = await chrome.tabs.query({});
@@ -77,7 +88,7 @@ async function openOrFocusWorkspace(handoff: WorkspaceHandoff): Promise<void> {
     }
     return;
   }
-  await chrome.tabs.create({ url: `${DEFAULT_WORKSPACE_ORIGIN}${encodeHandoffHash(handoff)}` });
+  await chrome.tabs.create({ url: `${await workspaceOrigin()}${encodeHandoffHash(handoff)}` });
 }
 
 async function captureActiveTab(): Promise<CaptureTabReply> {

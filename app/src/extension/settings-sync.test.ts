@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SETTINGS_KEY, SETTINGS_SAVED_EVENT, localStorageBackend, sanitize, DEFAULT_SETTINGS } from '../core/settings';
+import { SETTINGS_KEY, SETTINGS_SAVED_EVENT, SettingsStore, localStorageBackend, sanitize, DEFAULT_SETTINGS } from '../core/settings';
 import { profileSettings } from '../core/profile';
-import { SYNC_KEY, chromeBackend, copySiteSettings, isStemSenseSite, pullExtensionSettingsToSite } from './settings-sync';
+import { SYNC_KEY, chromeBackend, isStemSenseSite, syncSettings } from './settings-sync';
 
 function area() {
   const data: Record<string, unknown> = {};
@@ -23,24 +23,46 @@ describe('sharing settings with the extension', () => {
     document.addEventListener(SETTINGS_SAVED_EVENT, saved, { once: true });
     await localStorageBackend.save({ ...DEFAULT_SETTINGS, ...profileSettings('steps', false) });
     expect(saved).toHaveBeenCalledOnce();
-    expect(await copySiteSettings()).toBe(true);
+    expect(await syncSettings()).toBe('extension');
     const s = sanitize(await chromeBackend.load());
     expect(s.profile).toBe('steps');
     expect(s.outputMode).toBe('screenreader');
   });
 
-  it('does not undo a later change made in the panel when the site is only reloaded', async () => {
-    await localStorageBackend.save({ ...DEFAULT_SETTINGS, ...profileSettings('steps', true) });
-    await copySiteSettings();
-    await chromeBackend.save({ ...DEFAULT_SETTINGS, ...profileSettings('reading', true) });
-    expect(await copySiteSettings()).toBe(false);
-    expect(sanitize(await chromeBackend.load()).profile).toBe('reading');
+  const at = (savedAt: number, p: 'listen' | 'reading' | 'steps') => ({ ...DEFAULT_SETTINGS, ...profileSettings(p, true), savedAt });
+  const both = async () => [sanitize(await localStorageBackend.load()).profile, sanitize(await chromeBackend.load()).profile];
+
+  it('keeps the newest choice on both sides, whichever side it was made on', async () => {
+    await localStorageBackend.save(at(1, 'steps'));
+    await chromeBackend.save(at(2, 'reading'));
+    expect(await syncSettings()).toBe('site');
+    expect(await both()).toEqual(['reading', 'reading']);
+    await localStorageBackend.save(at(3, 'listen'));
+    expect(await syncSettings()).toBe('extension');
+    expect(await both()).toEqual(['listen', 'listen']);
+    expect(await syncSettings()).toBeNull();
+  });
+
+  it('never lets an unchosen default replace a choice', async () => {
+    await chromeBackend.save({ ...DEFAULT_SETTINGS, savedAt: 9 });
+    await localStorageBackend.save(at(1, 'steps'));
+    expect(await syncSettings()).toBe('extension');
+    expect(await both()).toEqual(['steps', 'steps']);
+  });
+
+  it('stamps every change, so settings other than the mode travel too', async () => {
+    const store = new SettingsStore(chromeBackend);
+    await store.whenReady();
+    store.set({ ...profileSettings('reading', true) });
+    store.set({ ndFont: 'opendyslexic', rate: 1.3 });
+    await syncSettings();
+    expect(sanitize(await localStorageBackend.load())).toMatchObject({ profile: 'reading', ndFont: 'opendyslexic', rate: 1.3 });
   });
 
   it('ignores damaged or missing data', async () => {
-    expect(await copySiteSettings()).toBe(false);
+    expect(await syncSettings()).toBeNull();
     localStorage.setItem(SETTINGS_KEY, '{oops');
-    expect(await copySiteSettings()).toBe(false);
+    expect(await syncSettings()).toBeNull();
     expect(sync.data).toEqual({});
   });
 
@@ -52,7 +74,7 @@ describe('sharing settings with the extension', () => {
 
   it('restores extension preferences into the site when the site has no saved profile yet', async () => {
     await chromeBackend.save({ ...DEFAULT_SETTINGS, ...profileSettings('listen', true), rate: 1.4 });
-    expect(await pullExtensionSettingsToSite()).toBe(true);
+    expect(await syncSettings()).toBe('site');
     const loaded = sanitize(await localStorageBackend.load());
     expect(loaded.profile).toBe('listen');
     expect(loaded.rate).toBe(1.4);

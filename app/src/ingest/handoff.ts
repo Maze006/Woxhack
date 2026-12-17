@@ -12,6 +12,8 @@ export interface WorkspaceHandoff {
   kind?: ModuleId | 'auto';
   /** Preserve plain-text formula parsing (e.g. x^2 + 3x = 5) for typed/copied formulas. */
   plainText?: boolean;
+  /** Page text around the equation, so its meanings are found on the main site too. */
+  nearby?: string;
   /** Optional PNG/JPEG data URL captured from a browser PDF/tab or pasted in the extension. */
   imageDataUrl?: string;
   /** Run OCR automatically on `imageDataUrl` when the main site receives it. */
@@ -67,6 +69,7 @@ export function encodeHandoffHash(h: WorkspaceHandoff): string {
     text: h.text,
     kind: h.kind,
     plainText: h.plainText,
+    nearby: h.nearby,
     runOcr: h.runOcr,
     autoExplore: h.autoExplore,
     openTool: h.openTool,
