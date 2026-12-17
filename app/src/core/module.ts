@@ -12,6 +12,8 @@ export type ModuleId = 'equation' | 'plot' | 'statemachine' | 'circuit';
 export interface ParseOptions {
   /** Equation speech style. Default 'clearspeak'. */
   mathStyle?: 'clearspeak' | 'mathspeak';
+  /** The text was typed or copied by a person, so "x^10" and "a/b" mean what they look like. */
+  plainText?: boolean;
 }
 
 /** What the user gave us. Text inputs (pasted or a text file) arrive as `text`. */

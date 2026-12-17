@@ -152,6 +152,11 @@ export class SpeechEngine {
     this.say(text, true, onRange);
   }
 
+  /** After opening something: say the one note about how it was read, or that there are several. */
+  speakNotes(notes: string[]): void {
+    if (notes.length > 0) this.speakQueued(notes.length === 1 ? `Note: ${notes[0]}` : `There are ${notes.length} notes about this input, below.`);
+  }
+
   /** Speak with our voice even when output is silent: for a button that says it will. */
   speakAloud(text: string): void {
     this.say(text, true, undefined, true);
@@ -179,7 +184,8 @@ export class SpeechEngine {
     }
     const voice = pickVoice(this.voices, s.voiceURI, wantsLocalVoice(s));
     let from = 0;
-    for (const chunk of chunkText(t)) {
+    const chunks = chunkText(t);
+    for (const chunk of chunks) {
       const u = new SpeechSynthesisUtterance(chunk);
       const start = onRange ? Math.max(from, text.indexOf(chunk, from)) : 0;
       from = start + chunk.length;
@@ -203,9 +209,8 @@ export class SpeechEngine {
       const done = () => {
         // Utterances dropped by a newer speak() or stop() must not clear the newer one's state.
         const wasLive = this.live.delete(u);
-        if (this.live.size > 0) return;
-        this.emit(false);
-        if (wasLive) onRange?.(null);
+        if (wasLive && chunk === chunks[chunks.length - 1]) onRange?.(null);
+        if (this.live.size === 0) this.emit(false);
       };
       u.onend = done;
       u.onerror = done;

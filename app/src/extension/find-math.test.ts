@@ -67,3 +67,20 @@ describe('cleanLatex', () => {
     expect(cleanLatex('\\[x\\]')).toBe('x');
   });
 });
+
+describe('punctuation after a displayed equation', () => {
+  const first = (html: string) => {
+    document.body.innerHTML = html;
+    return findEquations(document)[0].source;
+  };
+  it('is dropped from LaTeX, but not from inside it', () => {
+    expect(cleanLatex('{\\displaystyle x=1,}')).toBe('x=1');
+    expect(cleanLatex('x=1\\,.')).toBe('x=1');
+    expect(cleanLatex('f(x,y)')).toBe('f(x,y)');
+    expect(cleanLatex('x\\,')).toBe('x\\,');
+  });
+  it('is dropped from MathML, also when nested, but not from a subscript', () => {
+    expect(first('<math><mrow><mstyle><mi>x</mi><mo>=</mo><mn>1</mn><mspace></mspace><mo>,</mo></mstyle></mrow></math>')).not.toContain(',');
+    expect(first('<math><msub><mi>a</mi><mrow><mi>i</mi><mo>,</mo></mrow></msub></math>')).toContain(',');
+  });
+});

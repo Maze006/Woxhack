@@ -88,7 +88,9 @@ Then load it:
 
 Use it on any page with maths written in MathML, KaTeX, MathJax or on Wikipedia:
 
-- **Alt+Shift+M** explores the equation at the cursor, or the first one in view.
+- **Alt+Shift+M** opens the side panel on the equation at the cursor, or the first one in view.
+- **M** on its own does the same while the side panel is open. It is ignored while you type in a field.
+- **Copy a formula** while the side panel is open to explain it: an equation on the page, LaTeX, or plain text such as `x^2 + 3x = 5`. From a PDF or another program, copy it and paste it into the side panel. Other text you copy is ignored.
 - **Alt+Shift+.** and **Alt+Shift+,** move to the next and previous equation.
 - Right-click an equation and choose "Explore this equation with STEMSense", or click the toolbar button.
 

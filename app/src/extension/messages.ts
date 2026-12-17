@@ -21,6 +21,8 @@ export interface EquationReply {
 export interface PanelState extends EquationReply {
   tabId: number;
   at: number;
+  /** The equation is text the user copied or pasted, not one found on the page. */
+  copied?: boolean;
 }
 
 export const STATE_KEY = 'stemsense:panel';

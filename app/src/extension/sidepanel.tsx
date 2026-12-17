@@ -21,6 +21,8 @@ import { createCoreServices, type CoreServices } from '../core/services';
 import { useSettings } from '../core/settings';
 import equationModule, { setSreBasePath } from '../modules/equation';
 import { STATE_KEY, type EquationReply, type EquationRequest, type PanelState } from './messages';
+import { looksLikeFormula } from '../modules/equation/plain';
+import { followActiveTab, isQuickKey } from './panel-link';
 import { chromeBackend, onStoredSettingsChange } from './settings-sync';
 
 setSreBasePath(chrome.runtime.getURL('sre/mathmaps'));
@@ -61,6 +63,38 @@ function Panel({ services }: { services: CoreServices }) {
     if (!reply) setState({ index: -1, count: 0, equation: null, pageTitle: '', tabId: id, at: Date.now() });
   }, [state?.tabId]);
 
+  // M explores the equation at the cursor; copying a formula on the page, or pasting one here
+  // (from a PDF, say), explains it.
+  useEffect(() => {
+    const explore = (tabId?: number) => void request({ type: 'stemsense:current' }, tabId);
+    const explain = (text: string, count: number, tabId: number) =>
+      void chrome.storage.session.set({
+        [STATE_KEY]: { index: -1, count, equation: { source: text, format: 'latex' }, pageTitle: '', tabId, at: Date.now(), copied: true } satisfies PanelState,
+      });
+    const stop = followActiveTab((m, tabId) => {
+      if (m.type === 'explore') explore(tabId);
+      else if (m.copied.type === 'equation') void request({ type: 'stemsense:goto', index: m.copied.index }, tabId);
+      else explain(m.copied.text, m.count, tabId);
+    });
+    const onPaste = (e: ClipboardEvent) => {
+      const text = e.clipboardData?.getData('text/plain').trim() ?? '';
+      if (looksLikeFormula(text)) void activeTabId().then((id) => explain(text, 0, id ?? -1));
+      else if (text) services.speech.speak('That does not look like a formula.');
+    };
+    document.addEventListener('paste', onPaste);
+    const onKey = (e: KeyboardEvent) => {
+      if (!isQuickKey(e)) return;
+      e.preventDefault();
+      explore();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      stop();
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('paste', onPaste);
+    };
+  }, [request, services]);
+
   // The background worker writes the chosen equation to session storage; follow it.
   useEffect(() => {
     let first = true;
@@ -91,7 +125,7 @@ function Panel({ services }: { services: CoreServices }) {
     setBusy(true);
     setError(null);
     equationModule
-      .parse({ text: eq.source, options: { mathStyle: services.settings.get().mathStyle } })
+      .parse({ text: eq.source, options: { mathStyle: services.settings.get().mathStyle, plainText: state.copied } })
       .then((r) => live && setLoaded({ tree: r.tree, warnings: r.warnings, key: state.at }))
       .catch((e: unknown) => {
         if (!live) return;
@@ -108,7 +142,7 @@ function Panel({ services }: { services: CoreServices }) {
   }, [state, services]);
 
   const starting = choosing || profile === null;
-  const where = state && state.count > 0 ? `Equation ${state.index + 1} of ${state.count}${state.pageTitle ? ` on ${state.pageTitle}` : ''}` : '';
+  const where = state?.copied ? 'The formula you copied' : state && state.count > 0 ? `Equation ${state.index + 1} of ${state.count}${state.pageTitle ? ` on ${state.pageTitle}` : ''}` : '';
 
   if (!ready) return null;
 
@@ -136,9 +170,10 @@ function Panel({ services }: { services: CoreServices }) {
       </header>
       <main className="app-main">
         {starting && <StartPage services={services} onDone={() => setChoosing(false)} autoFocus={choosing} />}
-        {state && state.count === 0 && (
+        {state && state.count === 0 && !state.equation && (
           <div className="app-info">
-            I found no equations on this page. STEMSense reads MathML and the LaTeX kept by MathJax, KaTeX and Wikipedia.
+            I found no equations on this page. STEMSense reads MathML and the LaTeX kept by MathJax, KaTeX and Wikipedia. You can also
+            copy a formula, like x^2 + 3x = 5, and I will explain it.
           </div>
         )}
         {state && state.count > 0 && (
@@ -168,7 +203,7 @@ function Panel({ services }: { services: CoreServices }) {
         {loaded && !starting && (
           <section className="explore-section" aria-labelledby="explore-h">
             <h2 id="explore-h">{where || loaded.tree.label}</h2>
-            <p className="ss-hint">Alt+Shift+M explores the equation at the cursor; Alt+Shift+period and comma move to the next and previous one.</p>
+            <p className="ss-hint">Copy a formula to explain it, or press M for the equation at the cursor. Alt+Shift+period and comma move to the next and previous one.</p>
             {simple ? (
               <StepExplorer key={loaded.key} tree={loaded.tree} module={equationModule} services={services} autoFocus warnings={loaded.warnings} />
             ) : (

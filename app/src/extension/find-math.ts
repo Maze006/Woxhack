@@ -32,8 +32,24 @@ export function cleanLatex(tex: string): string {
   let t = tex.trim();
   const ds = /^\{\\(displaystyle|textstyle)\s*(.*)\}$/s.exec(t);
   if (ds) t = ds[2].trim();
-  t = t.replace(/^\\\(|\\\)$/g, '').replace(/^\\\[|\\\]$/g, '').replace(/^\$\$?|\$\$?$/g, '');
-  return t.trim();
+  t = t.replace(/^\\\(|\\\)$/g, '').replace(/^\\\[|\\\]$/g, '').replace(/^\$\$?|\$\$?$/g, '').trim();
+  // The comma or full stop of the sentence around a displayed equation is not part of it.
+  return t.replace(/(?:\s|\\[,;:! ]|\\q?quad(?![a-zA-Z])|~)*(?<!\\)[.,;]$/, '').trim() || t;
+}
+
+/** The same for MathML: drop trailing spaces and one sentence mark, wherever they are nested. */
+function dropSentenceMark(math: Element): void {
+  const leaves = Array.from(math.querySelectorAll('mi, mn, mo, mtext, ms, mspace'));
+  const blank = (el: Element) => el.tagName.toLowerCase() === 'mspace' || !el.textContent?.trim();
+  let i = leaves.length - 1;
+  while (i > 0 && blank(leaves[i])) i--;
+  const last = leaves[i];
+  if (i < 1 || !/^[.,;]$/.test(last.textContent?.trim() ?? '')) return;
+  // Only at the very end of the row: never the comma of a subscript, fraction or table cell.
+  for (let p = last.parentElement; p && p !== math; p = p.parentElement) {
+    if (!/^(mrow|mstyle|mpadded|semantics)$/i.test(p.tagName)) return;
+  }
+  leaves.slice(i).forEach((el) => el.remove());
 }
 
 function texAnnotation(el: Element): string | null {
@@ -64,6 +80,7 @@ export function readEquation(el: Element): Omit<PageEquation, 'element'> | null 
   if (math) {
     const clone = math.cloneNode(true) as Element;
     clone.querySelectorAll('annotation, annotation-xml').forEach((n) => n.remove());
+    dropSentenceMark(clone);
     const html = clone.outerHTML;
     return math.textContent?.trim() ? { source: html, format: 'mathml' } : null;
   }

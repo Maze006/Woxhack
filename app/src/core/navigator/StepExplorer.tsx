@@ -92,6 +92,7 @@ export function StepExplorer({ tree, module, services, autoFocus = false, warnin
     if (!autoFocus) return;
     headRef.current?.focus();
     read(tree);
+    services.speech.speakNotes(warnings);
     // Only when a new tree is opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tree]);
@@ -253,7 +254,7 @@ export function StepExplorer({ tree, module, services, autoFocus = false, warnin
       )}
 
       {warnings.length > 0 && (
-        <details className="steps-notes">
+        <details className="steps-notes" open>
           <summary>
             {warnings.length} {warnings.length === 1 ? 'note' : 'notes'} about this input
           </summary>

@@ -5,9 +5,16 @@
  */
 import { equationContaining, findEquations, type PageEquation } from './find-math';
 import type { EquationReply, EquationRequest } from './messages';
+import { readCopied } from './copied';
+import { startPanelLink } from './panel-link';
 import { startSiteSync } from './settings-sync';
 
 startSiteSync();
+startPanelLink((e) => {
+  const list = findEquations(document);
+  const copied = readCopied(e, list);
+  return copied && { type: 'copied', copied, count: list.length };
+});
 
 let lastContext: Node | null = null;
 let current = -1;

@@ -116,6 +116,7 @@ export function Explorer(props: ExplorerProps) {
       focusDom.current = true;
       bump();
       speakFocus();
+      services.speech.speakNotes(warnings);
     }
     // Only when the tree itself changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps

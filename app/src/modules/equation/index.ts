@@ -2,8 +2,9 @@
  * Equation module: LaTeX, MathML, Markdown/Jupyter text with $…$ equations.
  * Kept light: MathJax and the Speech Rule Engine load on the first parse (pipeline.ts).
  */
-import type { ModuleInput, ModuleResult, StemModule } from '../../core/module';
+import { ParseError, type ModuleInput, type ModuleResult, type StemModule } from '../../core/module';
 import { detectScore } from './extract';
+import { isPlainMath, PlainMathError, plainToLatex } from './plain';
 import { samples } from './samples';
 import { brailleAction, glossaryAction } from './actions';
 import { EquationView } from './EquationView';
@@ -12,7 +13,15 @@ export { setSreBasePath, getSreBasePath } from './config';
 
 async function parse(input: ModuleInput): Promise<ModuleResult> {
   const { parseEquationInput } = await import('./pipeline');
-  return parseEquationInput(input);
+  if (!input.options?.plainText || input.filename || !input.text.trim() || !isPlainMath(input.text)) return parseEquationInput(input);
+  try {
+    const { latex, notes } = plainToLatex(input.text);
+    const result = await parseEquationInput({ ...input, text: latex });
+    return { ...result, warnings: [...notes, ...result.warnings] };
+  } catch (e) {
+    if (e instanceof PlainMathError) throw new ParseError(`${e.message}.`);
+    throw e;
+  }
 }
 
 const equationModule: StemModule = {

@@ -3,6 +3,7 @@
  * Pure string work (no MathJax/SRE), so it is cheap and easy to test.
  */
 import { ParseError, type ModuleInput } from '../../core/module';
+import { looksLikeFormula } from './plain';
 
 export interface EquationSource {
   kind: 'latex' | 'mathml';
@@ -217,5 +218,6 @@ export function detectScore(input: ModuleInput): number {
   if (/\\(frac|sqrt|int|sum|prod|lim|alpha|beta|gamma|theta|pi|sigma|mu|lambda|partial|nabla|cdot|times|pm|left|right|mathbf|vec|hat|sin|cos|tan|log|ln|infty|le|ge|neq|approx)\b/.test(text)) return 0.85;
   const lines = text.split('\n').length;
   if (lines <= 3 && /[=<>]/.test(text) && /[a-zA-Z]/.test(text) && !/,\s*\d/.test(text) && (/[\^_]/.test(text) || text.length < 60)) return 0.5;
+  if (lines <= 3 && !/,\s*\d/.test(text) && looksLikeFormula(text)) return 0.45;
   return 0.05;
 }

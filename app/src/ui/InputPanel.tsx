@@ -92,7 +92,7 @@ export function InputPanel({ modules, busy, onExplore, onStatus, simple = false 
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (text.trim()) onExplore({ text }, kind);
+          if (text.trim()) onExplore({ text, options: { plainText: true } }, kind);
         }}
       >
         <div className="input-row">
